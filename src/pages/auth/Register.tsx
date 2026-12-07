@@ -19,7 +19,7 @@ import {
   Sparkles,
   ArrowRight
 } from 'lucide-react';
-import api from '../../services/api';
+import { authService } from '../../services/auth';
 
 const INDUSTRIES = [
   'Information Technology & Software',
@@ -131,7 +131,7 @@ export default function Register() {
     setError(null);
 
     try {
-      await api.post('/auth/register', {
+      const response = await authService.register({
         name: name.trim(),
         email: email.toLowerCase().trim(),
         phone: phone.trim(),
@@ -146,9 +146,11 @@ export default function Register() {
       });
 
       setSuccess(true);
-      setTimeout(() => {
+      if (response?.token) {
+        navigate('/recruiter/dashboard');
+      } else {
         navigate('/login');
-      }, 2000);
+      }
     } catch (err: any) {
       setError(err.response?.data?.message || 'Registration failed. Please check details and try again.');
     } finally {
@@ -199,7 +201,7 @@ export default function Register() {
                       ? 'bg-blue-600 text-white' 
                       : 'bg-emerald-500 text-white'
                   }`}>
-                    {currentStep === 2 ? <CheckCircle2 className="w-4 h-4" /> : '1'}
+                    {currentStep > 1 ? <CheckCircle2 className="w-4 h-4" /> : '1'}
                   </div>
                   <span className="text-xs sm:text-sm">Recruiter Profile</span>
                 </div>
@@ -234,7 +236,7 @@ export default function Register() {
             {success && (
               <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span>Account created! Verification code (OTP) has been dispatched to your email. Redirecting to login...</span>
+                <span>Account created and activated! Redirecting to dashboard...</span>
               </div>
             )}
 

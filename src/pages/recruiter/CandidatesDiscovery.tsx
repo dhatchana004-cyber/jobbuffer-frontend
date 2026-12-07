@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Search, 
   MapPin, 
@@ -25,7 +26,8 @@ import {
   GraduationCap,
   Award,
   Lock,
-  Crown
+  Crown,
+  ChevronDown
 } from 'lucide-react';
 import api from '../../services/api';
 import { formatCandidateName, getCleanResumeUrl } from '../../utils/candidateHelper';
@@ -86,19 +88,41 @@ export default function CandidatesDiscovery() {
     plan,
     isPro,
     maxProfiles,
+    pricing,
     isModalOpen,
     modalFeature,
     openUpgradeModal,
     closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating,
     trackProfileView
   } = useRecruiterPlan();
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
   const [selectedWorkMode, setSelectedWorkMode] = useState('All');
   const [selectedNotice, setSelectedNotice] = useState('All');
   const [selectedSkill, setSelectedSkill] = useState('All');
+  const [isSkillDropdownOpen, setIsSkillDropdownOpen] = useState(false);
+  const [skillSearch, setSkillSearch] = useState('');
+  const [knownSkills, setKnownSkills] = useState<string[]>([]);
+  const skillDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const q = searchParams.get('search') || '';
+    if (q) setSearchTerm(q);
+  }, [searchParams]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (skillDropdownRef.current && !skillDropdownRef.current.contains(event.target as Node)) {
+        setIsSkillDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Modal States
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
@@ -114,12 +138,13 @@ export default function CandidatesDiscovery() {
     return getCleanResumeUrl(cand, forDownload);
   };
 
-  // Fetch candidates with graceful fallback
+  // Fetch candidates who applied to this recruiter's posted jobs
   const { data: candidates = [], isLoading } = useQuery<Candidate[]>({
     queryKey: ['candidatesDiscovery', searchTerm, selectedWorkMode, selectedNotice, selectedSkill],
     queryFn: async () => {
       try {
         const params = new URLSearchParams();
+        params.append('onlyApplied', 'true');
         if (searchTerm) params.append('search', searchTerm);
         if (selectedWorkMode !== 'All') params.append('workMode', selectedWorkMode);
         if (selectedNotice !== 'All') params.append('noticePeriod', selectedNotice);
@@ -207,8 +232,23 @@ export default function CandidatesDiscovery() {
       .toUpperCase();
   };
 
-  const extractedSkills = Array.from(new Set(candidates.flatMap((c: any) => c.skills || []))).filter(Boolean);
-  const allSkills = extractedSkills.length > 0 ? ['All', ...extractedSkills] : ['All'];
+  const extractedSkills = Array.from(
+    new Set(candidates.flatMap((c: any) => c.skills || []).map((s: any) => String(s || '').trim()).filter(Boolean))
+  );
+
+  useEffect(() => {
+    if (extractedSkills.length === 0) return;
+    setKnownSkills((prev) => {
+      const merged = Array.from(new Set([...prev, ...extractedSkills]));
+      return merged.length === prev.length ? prev : merged;
+    });
+  }, [candidates]);
+
+  const skillPool = knownSkills.length > 0 ? knownSkills : extractedSkills;
+  const allSkills = skillPool.length > 0 ? ['All', ...skillPool] : ['All'];
+  const filteredSkillOptions = allSkills.filter((sk) =>
+    !skillSearch.trim() || sk.toLowerCase().includes(skillSearch.trim().toLowerCase())
+  );
 
   const immediateCount = candidates.filter(c => c.noticePeriod?.toLowerCase().includes('immediate')).length;
   const remoteCount = candidates.filter(c => c.workMode?.toLowerCase().includes('remote')).length;
@@ -222,11 +262,11 @@ export default function CandidatesDiscovery() {
             <h1 className="text-2xl font-bold text-gray-900">Talent Discovery</h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" />
-              Verified Candidates
+              Applied Candidates
             </span>
           </div>
           <p className="text-gray-500 text-xs md:text-sm mt-1">
-            Search registered candidates across the platform, evaluate credentials, and invite top talent to your job openings.
+            View and evaluate candidates who applied to your posted jobs, review credentials, and manage your shortlist.
           </p>
         </div>
 
@@ -354,33 +394,113 @@ export default function CandidatesDiscovery() {
           </div>
         </div>
 
-        {/* Skill Tags Quick Filters */}
-        <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-gray-100">
+        {/* Skill Filter Dropdown Box */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-gray-100">
           <span className="text-xs text-gray-500 font-semibold flex items-center gap-1">
             <Layers className="w-3.5 h-3.5" /> Filter by Skill:
           </span>
-          {allSkills.map((sk) => (
+
+          <div ref={skillDropdownRef} className="relative">
             <button
-              key={sk}
-              onClick={() => setSelectedSkill(sk)}
-              className={`px-2.5 py-1 rounded-full text-xs transition-colors ${
-                selectedSkill === sk
-                  ? 'bg-blue-600 text-white font-bold'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200 font-medium'
+              type="button"
+              onClick={() => setIsSkillDropdownOpen((open) => !open)}
+              className={`min-w-[230px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                selectedSkill !== 'All'
+                  ? 'bg-blue-50 border-blue-300 text-blue-700'
+                  : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
               }`}
             >
-              {sk}
+              <span className="truncate">
+                {selectedSkill === 'All' ? `All Skills (${Math.max(0, allSkills.length - 1)})` : selectedSkill}
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 flex-shrink-0 transition-transform ${
+                  isSkillDropdownOpen ? 'rotate-180 text-blue-600' : 'text-gray-400'
+                }`}
+              />
             </button>
-          ))}
+
+            {isSkillDropdownOpen && (
+              <div className="absolute left-0 mt-1.5 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-30 overflow-hidden">
+                <div className="p-2 border-b border-gray-100 bg-gray-50">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={skillSearch}
+                      onChange={(e) => setSkillSearch(e.target.value)}
+                      placeholder="Search skill..."
+                      className="w-full pl-8 pr-7 py-1.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    {skillSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setSkillSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto py-1">
+                  {filteredSkillOptions.length > 0 ? (
+                    filteredSkillOptions.map((sk) => {
+                      const isActive = selectedSkill === sk;
+                      return (
+                        <button
+                          key={sk}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSkill(sk);
+                            setIsSkillDropdownOpen(false);
+                            setSkillSearch('');
+                          }}
+                          className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-50 text-blue-700 font-bold'
+                              : 'text-gray-700 hover:bg-gray-50 font-medium'
+                          }`}
+                        >
+                          <span className="truncate">{sk === 'All' ? 'All Skills' : sk}</span>
+                          {isActive && <Check className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />}
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="px-3.5 py-4 text-center text-xs text-gray-400">
+                      No matching skills found
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {selectedSkill !== 'All' && (
+            <button
+              type="button"
+              onClick={() => setSelectedSkill('All')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
+            >
+              <span>{selectedSkill}</span>
+              <X className="w-3 h-3" />
+            </button>
+          )}
+
           {(searchTerm || selectedWorkMode !== 'All' || selectedNotice !== 'All' || selectedSkill !== 'All') && (
             <button
+              type="button"
               onClick={() => {
                 setSearchTerm('');
                 setSelectedWorkMode('All');
                 setSelectedNotice('All');
                 setSelectedSkill('All');
+                setSkillSearch('');
+                setIsSkillDropdownOpen(false);
               }}
-              className="text-xs text-red-600 hover:text-red-700 font-semibold ml-auto flex items-center gap-1"
+              className="text-xs text-red-600 hover:text-red-700 font-semibold ml-auto flex items-center gap-1 cursor-pointer"
             >
               <X className="w-3.5 h-3.5" /> Clear Filters
             </button>
@@ -512,18 +632,31 @@ export default function CandidatesDiscovery() {
                       <CheckCircle2 className="w-3 h-3 text-amber-600" />
                       Shortlisted
                     </span>
+                  ) : cand.stage === 'SCREENING' ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex-shrink-0">
+                      Application Viewed
+                    </span>
+                  ) : cand.stage === 'REJECTED' ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex-shrink-0">
+                      Not Shortlisted
+                    </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex-shrink-0">
-                      Available
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 flex-shrink-0">
+                      Applied
                     </span>
                   )}
                 </div>
 
-                {/* Shortlisted Requisition Pill if applicable */}
-                {cand.shortlistedJobs && cand.shortlistedJobs.length > 0 && (
+                {/* Shortlisted / Applied Job Requisition Pill */}
+                {cand.shortlistedJobs && cand.shortlistedJobs.length > 0 ? (
                   <div className="mt-2.5 px-2.5 py-1.5 bg-amber-50/80 border border-amber-200/80 rounded-xl flex items-center gap-1.5 text-[11px] text-amber-900 font-semibold">
                     <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                     <span className="truncate">Shortlisted: {cand.shortlistedJobs.join(', ')}</span>
+                  </div>
+                ) : cand.appliedJobs && cand.appliedJobs.length > 0 && (
+                  <div className="mt-2.5 px-2.5 py-1.5 bg-blue-50/70 border border-blue-200/70 rounded-xl flex items-center gap-1.5 text-[11px] text-blue-900 font-semibold">
+                    <Briefcase className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">Applied: {cand.appliedJobs.join(', ')}</span>
                   </div>
                 )}
 
@@ -690,12 +823,16 @@ export default function CandidatesDiscovery() {
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                         <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                       </span>
-                      Actively Available
+                      {selectedCandidate.stage === 'SCREENING'
+                        ? 'Application Viewed'
+                        : selectedCandidate.stage === 'REJECTED'
+                          ? 'Not Shortlisted'
+                          : 'Applied Candidate'}
                     </span>
                   )}
                   <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-white/10 text-blue-200 border border-white/10 flex items-center gap-1.5 backdrop-blur-md">
                     <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-                    Verified Mobile Applicant
+                    Verified Applicant
                   </span>
                   <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -1028,8 +1165,12 @@ export default function CandidatesDiscovery() {
                     </h4>
                     <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Target Position</span>
-                        <span className="text-sm font-bold text-slate-900 block mt-0.5">{selectedCandidate.role}</span>
+                        <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block">Applied Job Opening(s)</span>
+                        <span className="text-sm font-bold text-slate-900 block mt-0.5">
+                          {selectedCandidate.appliedJobs && selectedCandidate.appliedJobs.length > 0
+                            ? selectedCandidate.appliedJobs.join(', ')
+                            : selectedCandidate.role}
+                        </span>
                         <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
                           <span>Applied to your open requisition</span>
                           <span>•</span>
@@ -1302,7 +1443,7 @@ export default function CandidatesDiscovery() {
             {/* Modal Footer */}
             <div className="p-5 sm:p-6 bg-slate-50 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-shrink-0">
               <div className="text-xs text-slate-400">
-                Application received via <span className="font-semibold text-slate-600">Orasis Mobile Portal</span>
+                Application received via <span className="font-semibold text-slate-600">JoBuffer Portal</span>
               </div>
               <div className="flex items-center gap-2.5">
                 <button
@@ -1485,9 +1626,11 @@ export default function CandidatesDiscovery() {
         isOpen={isModalOpen}
         onClose={closeUpgradeModal}
         featureLocked={modalFeature}
-        onActivatePro={() => activatePlan('PRO')}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
         isActivating={isActivating}
         currentPlan={plan}
+        pricing={pricing}
       />
     </div>
   );

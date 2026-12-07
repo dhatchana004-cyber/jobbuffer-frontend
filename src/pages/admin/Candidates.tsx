@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   Search, 
   ExternalLink, 
@@ -12,21 +12,34 @@ import {
   Mail,
   Phone,
   FileText,
-  Sparkles
+  Sparkles,
+  Calendar,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { Card } from '../../components/ui/Card';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
 import { formatCandidateName, getCleanResumeUrl } from '../../utils/candidateHelper';
-import { REAL_CANDIDATES } from '../../services/realDataStore';
+
+const PAGE_SIZE = 20;
 
 export default function CandidatesList() {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedCandidate, setSelectedCandidate] = useState<any | null>(null);
   const [deleteCandidateModal, setDeleteCandidateModal] = useState<any | null>(null);
   const [actionSuccess, setActionSuccess] = useState('');
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, fromDate, toDate]);
 
   const deleteCandidateMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -35,9 +48,15 @@ export default function CandidatesList() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['adminCandidates'] });
+      queryClient.invalidateQueries({ queryKey: ['adminUsers'] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminInterviews'] });
+      queryClient.invalidateQueries({ queryKey: ['adminJobs'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboardStats'] });
       setDeleteCandidateModal(null);
       if (selectedCandidate) setSelectedCandidate(null);
-      setActionSuccess('Candidate profile and user deleted successfully.');
+      setActionSuccess('Candidate account and all associated data deleted permanently.');
       setTimeout(() => setActionSuccess(''), 3000);
     },
     onError: (err: any) => {
@@ -51,13 +70,13 @@ export default function CandidatesList() {
     queryFn: async () => {
       try {
         const response = await api.get('/admin/candidates');
-        if (Array.isArray(response.data) && response.data.length > 0) {
+        if (Array.isArray(response.data)) {
           return response.data;
         }
       } catch (err: any) {
-        // Fallback to real authoritative candidates
+        console.error('Error fetching candidates:', err);
       }
-      return REAL_CANDIDATES;
+      return [];
     }
   });
 
@@ -70,18 +89,112 @@ export default function CandidatesList() {
     );
   }
 
-  const candList = Array.isArray(candidates) && candidates.length > 0 ? candidates : REAL_CANDIDATES;
+  const candList = Array.isArray(candidates) ? candidates : [];
 
-  const filteredCandidates = candList.filter((c: any) => 
-    !searchTerm ||
-    (c.name && c.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (c.headline && c.headline.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (c.skills && Array.isArray(c.skills) && c.skills.some((s: string) => typeof s === 'string' && s.toLowerCase().includes(searchTerm.toLowerCase()))) ||
-    (c.location && c.location.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+  const filteredCandidates = candList.filter((c: any) => {
+    const matchesSearch =
+      !searchTerm ||
+      (c.name && c.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (c.email && c.email.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (c.headline && c.headline.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (c.skills && Array.isArray(c.skills) && c.skills.some((s: string) => typeof s === 'string' && s.toLowerCase().includes(searchTerm.toLowerCase()))) ||
+      (c.location && c.location.toLowerCase().includes(searchTerm.toLowerCase()));
+
+    if (!matchesSearch) return false;
+
+    if (fromDate || toDate) {
+      if (!c.createdAt) return false;
+      const regTime = new Date(c.createdAt).getTime();
+      if (isNaN(regTime)) return false;
+
+      if (fromDate) {
+        const start = new Date(`${fromDate}T00:00:00`).getTime();
+        if (regTime < start) return false;
+      }
+      if (toDate) {
+        const end = new Date(`${toDate}T23:59:59.999`).getTime();
+        if (regTime > end) return false;
+      }
+    }
+
+    return true;
+  });
 
   const totalCount = candList.length;
   const withResumeCount = candList.filter((c: any) => !!c.resumeUrl).length;
+
+  const totalPages = Math.max(1, Math.ceil(filteredCandidates.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedCandidates = filteredCandidates.slice(startIndex, startIndex + PAGE_SIZE);
+
+  const exportCandidatesPdf = (mode: 'page' | 'date') => {
+    const rowsToExport = mode === 'page' ? paginatedCandidates : filteredCandidates;
+    if (rowsToExport.length === 0) {
+      setActionError('No candidates available to export for the selected filter/page.');
+      setTimeout(() => setActionError(''), 3000);
+      return;
+    }
+
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const scopeLabel =
+      mode === 'page'
+        ? `Page ${safePage} of ${totalPages} (${rowsToExport.length} records)`
+        : `${fromDate || toDate ? `Date Range: ${fromDate || 'Start'} to ${toDate || todayStr}` : 'All Dates'} (${rowsToExport.length} records)`;
+
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    doc.text('JoBuffer - Platform Talent Directory Report', 40, 40);
+
+    doc.setFontSize(10);
+    doc.setTextColor(71, 85, 105);
+    doc.text(`${scopeLabel}   |   Generated: ${new Date().toLocaleString()}`, 40, 58);
+
+    const tableBody = rowsToExport.map((c: any, idx: number) => {
+      const serialNo = mode === 'page' ? startIndex + idx + 1 : idx + 1;
+      const joinedLabel = c.createdAt
+        ? new Date(c.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+        : (c.joined || 'N/A');
+      const skillsText = Array.isArray(c.skills) && c.skills.length > 0 ? c.skills.slice(0, 4).join(', ') : 'General';
+      return [
+        String(serialNo),
+        formatCandidateName(c.name, c.email, c.resumeFileName || c.resumeUrl),
+        c.email || 'N/A',
+        c.phone || 'N/A',
+        skillsText,
+        c.location || 'Not Specified',
+        String(c.applications || 0),
+        c.status || 'Active',
+        joinedLabel
+      ];
+    });
+
+    autoTable(doc, {
+      startY: 74,
+      head: [['#', 'Candidate Name', 'Email', 'Phone', 'Top Skills', 'Location', 'Apps', 'Status', 'Joined Date']],
+      body: tableBody,
+      styles: { fontSize: 8, cellPadding: 5, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [37, 99, 235], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      margin: { left: 40, right: 40 }
+    });
+
+    const fileName =
+      mode === 'page'
+        ? `jobuffer_candidates_page_${safePage}_${todayStr}.pdf`
+        : `jobuffer_candidates_${fromDate || 'all'}_to_${toDate || todayStr}.pdf`;
+
+    doc.save(fileName);
+    setActionSuccess(`PDF downloaded: ${fileName}`);
+    setTimeout(() => setActionSuccess(''), 3000);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setCurrentPage(clamped);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="space-y-6 pb-16">
@@ -121,9 +234,9 @@ export default function CandidatesList() {
         </div>
       </div>
 
-      {/* Search & Filter Bar */}
+      {/* Search, Date Filter & PDF Export Bar */}
       <Card className="border-gray-200 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-gray-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-white">
+        <div className="p-4 border-b border-gray-100 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 bg-white">
           <div className="relative flex-1 max-w-md">
             <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
               <Search className="w-4 h-4" />
@@ -147,6 +260,64 @@ export default function CandidatesList() {
               </span>
             )}
           </div>
+
+          {/* Date-wise Filter & PDF Export Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <span className="text-[11px] font-semibold text-gray-500">From:</span>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-gray-800 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-1.5">
+              <Calendar className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+              <span className="text-[11px] font-semibold text-gray-500">To:</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-gray-800 focus:outline-none"
+              />
+            </div>
+
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate('');
+                  setToDate('');
+                }}
+                className="px-2.5 py-1.5 text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors cursor-pointer"
+              >
+                Clear Dates
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => exportCandidatesPdf('page')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+              title={`Download current page (${paginatedCandidates.length} rows) as PDF`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Page {safePage} PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => exportCandidatesPdf('date')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
+              title="Download all candidates matching the selected date filter as PDF"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{fromDate || toDate ? 'Date-wise PDF' : 'Download All PDF'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Table */}
@@ -163,14 +334,14 @@ export default function CandidatesList() {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-100">
-              {filteredCandidates.length === 0 ? (
+              {paginatedCandidates.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-gray-400">
-                    No candidate profiles match your search criteria.
+                    No candidate profiles match your search or date criteria.
                   </td>
                 </tr>
               ) : (
-                filteredCandidates.map((c: any) => (
+                paginatedCandidates.map((c: any) => (
                   <tr key={c.id} className="hover:bg-gray-50/60 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center gap-3">
@@ -180,7 +351,10 @@ export default function CandidatesList() {
                         <div>
                           <p className="font-bold text-gray-900 text-xs">{formatCandidateName(c.name, c.email, c.resumeFileName || c.resumeUrl)}</p>
                           <p className="text-[11px] text-blue-600 font-medium mt-0.5">{c.headline}</p>
-                          <p className="text-[10px] text-gray-400 mt-0.5">{c.email}</p>
+                          <p className="text-[10px] text-gray-400 mt-0.5">
+                            {c.email}
+                            {c.createdAt ? ` • Joined ${new Date(c.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}
+                          </p>
                         </div>
                       </div>
                     </td>
@@ -263,9 +437,52 @@ export default function CandidatesList() {
           </table>
         </div>
 
-        <div className="px-6 py-3 border-t border-gray-100 bg-gray-50/50 flex items-center justify-between text-xs text-gray-500">
-          <span>Total <strong>{filteredCandidates.length}</strong> qualified candidates</span>
-          <span className="font-semibold text-blue-600">Verified Job Seekers</span>
+        {/* Pagination Footer (20 per page) */}
+        <div className="px-6 py-3.5 border-t border-gray-100 bg-gray-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+          <span>
+            Showing{' '}
+            <strong>
+              {filteredCandidates.length === 0 ? 0 : startIndex + 1}–{Math.min(startIndex + PAGE_SIZE, filteredCandidates.length)}
+            </strong>{' '}
+            of <strong>{filteredCandidates.length}</strong> candidates (20 / page)
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handlePageChange(safePage - 1)}
+              disabled={safePage <= 1}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 font-semibold hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Prev</span>
+            </button>
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                onClick={() => handlePageChange(pageNum)}
+                className={`min-w-[30px] h-7 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+                  pageNum === safePage
+                    ? 'bg-blue-600 text-white shadow-2xs'
+                    : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                {pageNum}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => handlePageChange(safePage + 1)}
+              disabled={safePage >= totalPages}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 font-semibold hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </Card>
 

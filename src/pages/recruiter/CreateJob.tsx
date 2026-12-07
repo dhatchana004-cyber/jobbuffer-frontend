@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { authService } from '../../services/auth';
 import { 
   ArrowLeft, 
   Save, 
@@ -129,27 +130,35 @@ const ROLE_TEMPLATES: Record<string, {
 
 export default function CreateJob() {
   const navigate = useNavigate();
+  const { id: editJobId } = useParams<{ id?: string }>();
+  const isEditMode = Boolean(editJobId);
   const queryClient = useQueryClient();
+  const skillInputRef = useRef<HTMLInputElement | null>(null);
+  const hydratedJobIdRef = useRef<string | null>(null);
 
   const {
     plan,
     isPro,
     maxJobs,
     subscription,
+    pricing,
     isModalOpen,
     modalFeature,
     openUpgradeModal,
     closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating
   } = useRecruiterPlan();
 
   const monthlyJobsPosted = subscription?.usage?.monthlyJobsPosted ?? 0;
   const isMonthlyLimitReached = !isPro && monthlyJobsPosted >= maxJobs;
 
-  // Fetch recruiter company details for preview
+  const currentUserId = String(authService.getCurrentUser()?.id || authService.getCurrentUser()?.email || 'anon');
+
+  // Fetch recruiter company details for preview (strictly scoped to current recruiter)
   const { data: companyProfile } = useQuery({
-    queryKey: ['recruiterCompanyProfile'],
+    queryKey: ['recruiterCompanyProfile', currentUserId],
     queryFn: async () => {
       try {
         const res = await api.get('/recruiter/company');
@@ -166,21 +175,19 @@ export default function CreateJob() {
   const [postingCompanyWebsite, setPostingCompanyWebsite] = useState('');
   const [isLogoInvalid, setIsLogoInvalid] = useState(false);
   const [logoInputMode, setLogoInputMode] = useState<'upload' | 'url'>('upload');
+  const syncedCompanyKeyRef = useRef<string>('');
 
-  // Sync initial values from loaded company profile
+  // Sync company name & website from recruiter's profile, but always leave brand logo empty per new job
   useEffect(() => {
-    if (companyProfile) {
-      if (companyProfile.name && !postingCompanyName) {
-        setPostingCompanyName(companyProfile.name);
-      }
-      if (companyProfile.logo && !postingCompanyLogo) {
-        setPostingCompanyLogo(companyProfile.logo);
-      }
-      if (companyProfile.website && !postingCompanyWebsite) {
-        setPostingCompanyWebsite(companyProfile.website);
-      }
+    if (!companyProfile) return;
+    const syncKey = `${currentUserId}:${companyProfile.id || companyProfile.name || ''}`;
+    if (syncedCompanyKeyRef.current !== syncKey) {
+      syncedCompanyKeyRef.current = syncKey;
+      setPostingCompanyName(companyProfile.name || '');
+      setPostingCompanyWebsite(companyProfile.website || '');
+      setIsLogoInvalid(false);
     }
-  }, [companyProfile]);
+  }, [companyProfile, currentUserId]);
 
   const handleLogoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -188,6 +195,7 @@ export default function CreateJob() {
 
     if (file.size > 2 * 1024 * 1024) {
       setErrorMsg('Logo file size must be less than 2MB');
+      e.target.value = '';
       return;
     }
 
@@ -200,6 +208,7 @@ export default function CreateJob() {
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   // Form States
@@ -238,6 +247,62 @@ export default function CreateJob() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showPreviewModal, setShowPreviewModal] = useState(false);
+
+  // Load existing job when editing (including drafts)
+  const { data: existingJobData, isLoading: isLoadingEditJob } = useQuery({
+    queryKey: ['recruiterJob', editJobId],
+    enabled: Boolean(editJobId),
+    queryFn: async () => {
+      const res = await api.get(`/recruiter/jobs/${editJobId}`);
+      return res.data;
+    }
+  });
+
+  useEffect(() => {
+    if (!editJobId || !existingJobData) return;
+    if (hydratedJobIdRef.current === existingJobData.id) return;
+    hydratedJobIdRef.current = existingJobData.id;
+
+    setTitle(existingJobData.title || '');
+    if (existingJobData.categoryName && CATEGORIES.includes(existingJobData.categoryName)) {
+      setCategory(existingJobData.categoryName);
+    }
+    setJobType(existingJobData.jobType || 'Full-time');
+    setWorkMode(existingJobData.workMode || 'Hybrid');
+    const loc = existingJobData.location || '';
+    if (loc.toLowerCase().includes('remote (anywhere)')) {
+      setIsRemoteEverywhere(true);
+      setLocation('Remote');
+    } else {
+      setIsRemoteEverywhere(false);
+      setLocation(loc);
+    }
+    setDescription(existingJobData.description || '');
+    setResponsibilities(existingJobData.responsibilities || '');
+    setRequirements(existingJobData.requirements || '');
+    if (Array.isArray(existingJobData.skillsList)) {
+      setSkills(existingJobData.skillsList);
+    }
+    setExperienceMin(existingJobData.experienceMin != null ? String(existingJobData.experienceMin) : '');
+    setExperienceMax(existingJobData.experienceMax != null ? String(existingJobData.experienceMax) : '');
+    setSalaryCurrency(existingJobData.salaryCurrency || 'INR');
+    setSalaryMin(existingJobData.salaryMin != null ? String(existingJobData.salaryMin) : '');
+    setSalaryMax(existingJobData.salaryMax != null ? String(existingJobData.salaryMax) : '');
+    if (Array.isArray(existingJobData.benefitsList)) {
+      setSelectedBenefits(existingJobData.benefitsList);
+    }
+    setOpenings(existingJobData.openings != null ? String(existingJobData.openings) : '1');
+    if (existingJobData.applicationDeadline) {
+      const d = new Date(existingJobData.applicationDeadline);
+      if (!isNaN(d.getTime())) setDeadline(d.toISOString().slice(0, 10));
+    }
+    setIsUrgent(Boolean(existingJobData.isUrgent));
+    if (existingJobData.company) {
+      if (existingJobData.company.name) setPostingCompanyName(existingJobData.company.name);
+      if (existingJobData.company.logo) setPostingCompanyLogo(existingJobData.company.logo);
+      if (existingJobData.company.website) setPostingCompanyWebsite(existingJobData.company.website);
+    }
+  }, [editJobId, existingJobData]);
 
   // Skill tag add/remove
   const handleAddSkill = (skillToAdd: string) => {
@@ -288,7 +353,7 @@ export default function CreateJob() {
   const handleSaveJob = async (status: 'PUBLISHED' | 'DRAFT' = 'PUBLISHED') => {
     const isDraft = status === 'DRAFT';
 
-    if (isMonthlyLimitReached) {
+    if (!isEditMode && isMonthlyLimitReached) {
       setErrorMsg(`You have reached your Free plan limit of ${maxJobs} jobs posted this month. Upgrade to PRO to post up to 50 jobs!`);
       openUpgradeModal('jobs');
       return;
@@ -334,7 +399,7 @@ export default function CreateJob() {
         workMode: workMode || 'On-site',
         location: finalLocation,
         companyName: finalCompanyName,
-        companyLogo: postingCompanyLogo.trim() || null,
+        ...(postingCompanyLogo.trim() ? { companyLogo: postingCompanyLogo.trim() } : {}),
         companyWebsite: postingCompanyWebsite.trim() || null,
         description: description.trim() || (isDraft ? 'Draft job description pending completion.' : 'Job details to be discussed.'),
         responsibilities: responsibilities.trim() || description.trim() || 'Responsibilities to be discussed',
@@ -352,7 +417,12 @@ export default function CreateJob() {
         status: isDraft ? 'DRAFT' : 'PUBLISHED'
       };
 
-      await api.post('/recruiter/jobs', payload);
+      if (isEditMode && editJobId) {
+        await api.put(`/recruiter/jobs/${editJobId}`, payload);
+        await queryClient.invalidateQueries({ queryKey: ['recruiterJob', editJobId] });
+      } else {
+        await api.post('/recruiter/jobs', payload);
+      }
 
       await queryClient.invalidateQueries({ queryKey: ['recruiterJobs'] });
       await queryClient.invalidateQueries({ queryKey: ['recruiterDashboard'] });
@@ -372,6 +442,15 @@ export default function CreateJob() {
   const displayCompanyName = postingCompanyName.trim() || companyProfile?.name || 'Your Company';
   const displayLogo = !isLogoInvalid && postingCompanyLogo ? postingCompanyLogo : '';
 
+  if (isEditMode && isLoadingEditJob) {
+    return (
+      <div className="py-24 text-center">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600 mx-auto" />
+        <p className="mt-3 text-sm font-semibold text-slate-500">Loading job details for editing...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 pb-20 max-w-7xl mx-auto">
       {/* Top Header & Action Controls */}
@@ -387,13 +466,17 @@ export default function CreateJob() {
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">Post a New Job</h1>
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                {isEditMode ? 'Edit Job Opening' : 'Post a New Job'}
+              </h1>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">
-                Opening Setup
+                {isEditMode ? (existingJobData?.status === 'DRAFT' ? 'Draft Edit' : 'Update Role') : 'Opening Setup'}
               </span>
             </div>
             <p className="text-slate-500 text-xs sm:text-sm mt-0.5">
-              Create an appealing opening to attract qualified talent across our network.
+              {isEditMode
+                ? 'Update your draft or published job details and save or publish anytime.'
+                : 'Create an appealing opening to attract qualified talent across our network.'}
             </p>
           </div>
         </div>
@@ -415,7 +498,7 @@ export default function CreateJob() {
             onClick={() => handleSaveJob('DRAFT')}
             className="py-2.5 px-4 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl font-semibold text-xs transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
           >
-            Save as Draft
+            {isEditMode ? 'Save Draft' : 'Save as Draft'}
           </button>
 
           <button 
@@ -429,12 +512,13 @@ export default function CreateJob() {
             ) : (
               <Save className="w-4 h-4" />
             )}
-            {isSubmitting ? 'Publishing...' : 'Publish Job Opening'}
+            {isSubmitting ? 'Saving...' : (isEditMode ? 'Save & Publish Job' : 'Publish Job Opening')}
           </button>
         </div>
       </div>
 
-      {/* Monthly Quota Banner */}
+      {/* Monthly Quota Banner (only when creating a new job) */}
+      {!isEditMode && (
       <div className={`p-4 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border shadow-2xs ${
         isMonthlyLimitReached 
           ? 'bg-amber-50/90 border-amber-300 text-amber-900' 
@@ -479,6 +563,7 @@ export default function CreateJob() {
           </button>
         )}
       </div>
+      )}
 
       {/* Global Error Banner */}
       {errorMsg && (
@@ -548,13 +633,13 @@ export default function CreateJob() {
                     Hiring Company / Entity Name *
                   </label>
                   <div className="relative">
-                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       required
                       value={postingCompanyName}
                       onChange={(e) => setPostingCompanyName(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 caret-slate-900 cursor-text focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-colors"
                     />
                   </div>
                 </div>
@@ -564,12 +649,12 @@ export default function CreateJob() {
                     Official Website / Career Page (Optional)
                   </label>
                   <div className="relative">
-                    <Globe className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <Globe className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="url"
                       value={postingCompanyWebsite}
                       onChange={(e) => setPostingCompanyWebsite(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-900 caret-slate-900 cursor-text focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-colors"
                     />
                   </div>
                 </div>
@@ -709,7 +794,7 @@ export default function CreateJob() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 caret-slate-900 cursor-text focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none transition-colors"
                 />
               </div>
 
@@ -888,10 +973,14 @@ export default function CreateJob() {
                 </label>
                 
                 {/* Active Skill Pills */}
-                <div className="flex flex-wrap items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl min-h-[50px] focus-within:bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-all">
+                <div
+                  onClick={() => skillInputRef.current?.focus()}
+                  className="flex flex-wrap items-center gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-xl min-h-[50px] cursor-text focus-within:bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-colors"
+                >
                   {skills.map((sk) => (
                     <span 
                       key={sk} 
+                      onClick={(e) => e.stopPropagation()}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white shadow-2xs animate-in zoom-in-95 duration-150"
                     >
                       {sk}
@@ -906,11 +995,12 @@ export default function CreateJob() {
                   ))}
 
                   <input
+                    ref={skillInputRef}
                     type="text"
                     value={skillInput}
                     onChange={(e) => setSkillInput(e.target.value)}
                     onKeyDown={handleKeyDownSkill}
-                    className="flex-1 min-w-[140px] bg-transparent outline-none text-xs text-slate-900 font-medium py-1 px-1"
+                    className="flex-1 min-w-[140px] bg-transparent outline-none text-xs text-slate-900 caret-slate-900 cursor-text font-medium py-1 px-1"
                   />
                   
                   {skillInput.trim() && (
@@ -1127,7 +1217,7 @@ export default function CreateJob() {
               onClick={() => handleSaveJob('DRAFT')}
               className="py-3 px-5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-xl font-bold text-xs transition-all shadow-2xs cursor-pointer"
             >
-              Save as Draft
+              {isEditMode ? 'Save Draft' : 'Save as Draft'}
             </button>
 
             <button
@@ -1141,7 +1231,7 @@ export default function CreateJob() {
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              {isSubmitting ? 'Publishing...' : 'Publish Job Opening'}
+              {isSubmitting ? 'Saving...' : (isEditMode ? 'Save & Publish Job' : 'Publish Job Opening')}
             </button>
           </div>
         </div>
@@ -1436,9 +1526,11 @@ export default function CreateJob() {
         isOpen={isModalOpen}
         onClose={closeUpgradeModal}
         featureLocked={modalFeature}
-        onActivatePro={() => activatePlan('PRO')}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
         isActivating={isActivating}
         currentPlan={plan}
+        pricing={pricing}
       />
     </div>
   );

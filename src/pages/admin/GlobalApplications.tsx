@@ -28,11 +28,9 @@ import { REAL_APPLICATIONS } from '../../services/realDataStore';
 
 const PIPELINE_COLUMNS = [
   { id: 'APPLIED', label: 'Applied', color: 'border-blue-500', bg: 'bg-blue-50/50', badge: 'bg-blue-100 text-blue-800' },
-  { id: 'SCREENING', label: 'Screening', color: 'border-amber-500', bg: 'bg-amber-50/50', badge: 'bg-amber-100 text-amber-800' },
-  { id: 'SHORTLISTED', label: 'Shortlisted', color: 'border-purple-500', bg: 'bg-purple-50/50', badge: 'bg-purple-100 text-purple-800' },
-  { id: 'INTERVIEW', label: 'Interview', color: 'border-indigo-500', bg: 'bg-indigo-50/50', badge: 'bg-indigo-100 text-indigo-800' },
-  { id: 'HIRED', label: 'Hired / Selected', color: 'border-emerald-500', bg: 'bg-emerald-50/50', badge: 'bg-emerald-100 text-emerald-800' },
-  { id: 'REJECTED', label: 'Rejected', color: 'border-rose-400', bg: 'bg-rose-50/30', badge: 'bg-rose-100 text-rose-800' }
+  { id: 'SCREENING', label: 'Application Viewed', color: 'border-amber-500', bg: 'bg-amber-50/50', badge: 'bg-amber-100 text-amber-800' },
+  { id: 'SHORTLISTED', label: 'Shortlisted', color: 'border-emerald-500', bg: 'bg-emerald-50/50', badge: 'bg-emerald-100 text-emerald-800' },
+  { id: 'REJECTED', label: 'Not Shortlisted', color: 'border-rose-400', bg: 'bg-rose-50/30', badge: 'bg-rose-100 text-rose-800' }
 ];
 
 export default function GlobalApplications() {
@@ -244,45 +242,33 @@ export default function GlobalApplications() {
     switch (status) {
       case 'APPLIED':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            APPLIED
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+            Applied
           </span>
         );
       case 'SCREENING':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
-            SCREENING
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+            Application Viewed
           </span>
         );
       case 'SHORTLISTED':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-purple-500"></span>
-            SHORTLISTED
-          </span>
-        );
       case 'INTERVIEW':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-            INTERVIEW
-          </span>
-        );
       case 'HIRED':
       case 'SELECTED':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            HIRED
+            Shortlisted
           </span>
         );
       case 'REJECTED':
         return (
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-            REJECTED
+            Not Shortlisted
           </span>
         );
       default:
@@ -610,16 +596,14 @@ export default function GlobalApplications() {
 
                             {/* Status Changer Dropdown */}
                             <select
-                              value={app.status}
+                              value={['APPLIED', 'SCREENING', 'SHORTLISTED', 'REJECTED'].includes(app.status) ? app.status : 'SHORTLISTED'}
                               onChange={(e) => updateStatusMutation.mutate({ id: app.id, status: e.target.value })}
-                              className="px-2.5 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              className="px-2.5 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                             >
                               <option value="APPLIED">Applied</option>
-                              <option value="SCREENING">Screening</option>
+                              <option value="SCREENING">Application Viewed</option>
                               <option value="SHORTLISTED">Shortlisted</option>
-                              <option value="INTERVIEW">Interview</option>
-                              <option value="HIRED">Hired</option>
-                              <option value="REJECTED">Rejected</option>
+                              <option value="REJECTED">Not Shortlisted</option>
                             </select>
 
                             {/* Chevron view modal */}
@@ -651,10 +635,10 @@ export default function GlobalApplications() {
         </Card>
       ) : (
         /* Kanban Board View */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {PIPELINE_COLUMNS.map((col) => {
             const colApps = sortedApps.filter((a: any) => {
-              if (col.id === 'HIRED') return a.status === 'HIRED' || a.status === 'SELECTED';
+              if (col.id === 'SHORTLISTED') return ['SHORTLISTED', 'INTERVIEW', 'HIRED', 'SELECTED'].includes(a.status);
               return a.status === col.id;
             });
 
@@ -662,7 +646,7 @@ export default function GlobalApplications() {
               <div key={col.id} className="bg-gray-50/70 border border-gray-200 rounded-2xl p-3 flex flex-col min-h-[500px]">
                 <div className="flex items-center justify-between pb-3 border-b border-gray-200 mb-3">
                   <div className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${col.id === 'APPLIED' ? 'bg-blue-500' : col.id === 'SHORTLISTED' ? 'bg-purple-500' : col.id === 'INTERVIEW' ? 'bg-indigo-500' : col.id === 'HIRED' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                    <span className={`w-2.5 h-2.5 rounded-full ${col.id === 'APPLIED' ? 'bg-blue-500' : col.id === 'SCREENING' ? 'bg-amber-500' : col.id === 'SHORTLISTED' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
                     <span className="font-bold text-gray-900 text-xs">{col.label}</span>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-white border border-gray-200 text-gray-700 font-black text-[10px]">
@@ -825,17 +809,22 @@ export default function GlobalApplications() {
                 <div>
                   <span className="text-xs font-bold text-gray-700 block mb-1">Update Pipeline Status:</span>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {['APPLIED', 'SCREENING', 'SHORTLISTED', 'INTERVIEW', 'HIRED', 'REJECTED'].map((st) => (
+                    {[
+                      { value: 'APPLIED', label: 'Applied' },
+                      { value: 'SCREENING', label: 'Application Viewed' },
+                      { value: 'SHORTLISTED', label: 'Shortlisted' },
+                      { value: 'REJECTED', label: 'Not Shortlisted' }
+                    ].map((st) => (
                       <button
-                        key={st}
-                        onClick={() => updateStatusMutation.mutate({ id: selectedApp.id, status: st })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                          selectedApp.status === st
+                        key={st.value}
+                        onClick={() => updateStatusMutation.mutate({ id: selectedApp.id, status: st.value })}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          selectedApp.status === st.value
                             ? 'bg-blue-600 text-white border-blue-600'
                             : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                         }`}
                       >
-                        {st}
+                        {st.label}
                       </button>
                     ))}
                   </div>

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   Search, 
   CheckCircle, 
@@ -9,7 +10,8 @@ import {
   Users, 
   X, 
   CheckCircle2, 
-  AlertCircle
+  AlertCircle,
+  Layers
 } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,10 +20,17 @@ import { REAL_JOBS } from '../../services/realDataStore';
 
 export default function AdminJobs() {
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialCategory = searchParams.get('category') || '';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory);
   const [actionSuccess, setActionSuccess] = useState('');
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    setCategoryFilter(searchParams.get('category') || '');
+  }, [searchParams]);
 
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ['adminJobs'],
@@ -81,7 +90,12 @@ export default function AdminJobs() {
 
     const matchesStatus = statusFilter === 'ALL' || j.status === statusFilter;
 
-    return matchesSearch && matchesStatus;
+    const jobCatName = typeof j.category === 'object' ? (j.category?.name || '') : (j.category || '');
+    const matchesCategory = !categoryFilter ||
+      jobCatName.toLowerCase() === categoryFilter.toLowerCase() ||
+      (j.title && j.title.toLowerCase().includes(categoryFilter.toLowerCase().split('&')[0].trim()));
+
+    return matchesSearch && matchesStatus && matchesCategory;
   });
 
   const totalCount = jobList.length;
@@ -147,6 +161,25 @@ export default function AdminJobs() {
 
       {/* Search & Filter Bar */}
       <Card className="border-gray-200 shadow-xs overflow-hidden">
+        {categoryFilter && (
+          <div className="px-4 py-2.5 bg-blue-50/80 border-b border-blue-100 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-blue-800">
+              <Layers className="w-3.5 h-3.5 text-blue-600" />
+              <span>Category Filter: {categoryFilter}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('');
+                setSearchParams({});
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+              Clear Category
+            </button>
+          </div>
+        )}
         <div className="p-4 border-b border-gray-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-white">
           <div className="relative flex-1 max-w-md">
             <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">

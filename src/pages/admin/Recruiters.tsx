@@ -21,7 +21,6 @@ import {
 import { Card } from '../../components/ui/Card';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
-import { REAL_RECRUITERS } from '../../services/realDataStore';
 
 export default function RecruitersList() {
   const queryClient = useQueryClient();
@@ -42,9 +41,16 @@ export default function RecruitersList() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['adminRecruiters'] });
+      queryClient.invalidateQueries({ queryKey: ['adminUsers'] });
+      queryClient.invalidateQueries({ queryKey: ['adminCompanies'] });
+      queryClient.invalidateQueries({ queryKey: ['adminJobs'] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminInterviews'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboardStats'] });
       setDeleteRecruiterModal(null);
       if (selectedRecruiter) setSelectedRecruiter(null);
-      setActionSuccess('Recruiter account and job postings deleted successfully.');
+      setActionSuccess('Recruiter account and all associated data deleted permanently.');
       setTimeout(() => setActionSuccess(''), 3000);
     },
     onError: (err: any) => {
@@ -58,13 +64,13 @@ export default function RecruitersList() {
     queryFn: async () => {
       try {
         const response = await api.get('/admin/recruiters');
-        if (Array.isArray(response.data) && response.data.length > 0) {
+        if (Array.isArray(response.data)) {
           return response.data;
         }
       } catch (err: any) {
-        // Fallback to real authoritative recruiters
+        console.error('Error fetching recruiters:', err);
       }
-      return REAL_RECRUITERS;
+      return [];
     }
   });
 
@@ -122,7 +128,7 @@ export default function RecruitersList() {
     );
   }
 
-  const recList = Array.isArray(recruiters) && recruiters.length > 0 ? recruiters : REAL_RECRUITERS;
+  const recList = Array.isArray(recruiters) ? recruiters : [];
 
   const filteredRecruiters = recList.filter((r: any) => {
     const matchesSearch = !searchTerm ||

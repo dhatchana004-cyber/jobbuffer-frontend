@@ -21,7 +21,6 @@ import { Card } from '../../components/ui/Card';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
 import { formatCandidateName } from '../../utils/candidateHelper';
-import { REAL_USERS } from '../../services/realDataStore';
 
 export default function UsersList() {
   const queryClient = useQueryClient();
@@ -43,13 +42,13 @@ export default function UsersList() {
     queryFn: async () => {
       try {
         const response = await api.get('/admin/users');
-        if (Array.isArray(response.data) && response.data.length > 0) {
+        if (Array.isArray(response.data)) {
           return response.data;
         }
       } catch (err: any) {
-        // Fallback to real authoritative users
+        console.error('Error fetching users:', err);
       }
-      return REAL_USERS;
+      return [];
     }
   });
 
@@ -97,7 +96,15 @@ export default function UsersList() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['adminUsers'] });
-      setActionSuccess('User account removed permanently.');
+      queryClient.invalidateQueries({ queryKey: ['adminCandidates'] });
+      queryClient.invalidateQueries({ queryKey: ['adminRecruiters'] });
+      queryClient.invalidateQueries({ queryKey: ['adminCompanies'] });
+      queryClient.invalidateQueries({ queryKey: ['adminJobs'] });
+      queryClient.invalidateQueries({ queryKey: ['adminApplications'] });
+      queryClient.invalidateQueries({ queryKey: ['adminInterviews'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['adminDashboardStats'] });
+      setActionSuccess('User account and all associated data removed permanently.');
       setTimeout(() => setActionSuccess(''), 3000);
     },
     onError: (err: any) => {
@@ -149,7 +156,7 @@ export default function UsersList() {
     );
   }
 
-  const userList = Array.isArray(users) && users.length > 0 ? users : REAL_USERS;
+  const userList = Array.isArray(users) ? users : [];
 
   const totalCount = userList.length;
   const recruiterCount = userList.filter((u: any) => u.role === 'RECRUITER').length;
@@ -477,17 +484,19 @@ export default function UsersList() {
                             </button>
                           )}
 
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`Delete user ${u.name} permanently? This cannot be undone.`)) {
-                                deleteMutation.mutate(u.id);
-                              }
-                            }}
-                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                            title="Delete user record"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {u.role !== 'ADMIN' && (
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`Delete user ${u.name} permanently? This cannot be undone.`)) {
+                                  deleteMutation.mutate(u.id);
+                                }
+                              }}
+                              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Delete user record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

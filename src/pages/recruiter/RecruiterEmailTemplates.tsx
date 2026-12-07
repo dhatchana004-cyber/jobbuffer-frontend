@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Mail,
@@ -22,10 +22,13 @@ import {
   Building,
   Check,
   Search,
-  FileText
+  FileText,
+  Plus,
+  X
 } from 'lucide-react';
 import { StatCard } from '../../components/ui/StatCard';
 import api from '../../services/api';
+import { authService } from '../../services/auth';
 
 interface EmailTemplate {
   code: string;
@@ -84,9 +87,14 @@ export default function RecruiterEmailTemplates() {
   // Modals & Status
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [isTestEmailModalOpen, setIsTestEmailModalOpen] = useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplSubject, setNewTplSubject] = useState('');
+  const [newTplBody, setNewTplBody] = useState('');
   const [testEmailInput, setTestEmailInput] = useState('');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
+  const [saveErrorMsg, setSaveErrorMsg] = useState('');
   const [testSendStatus, setTestSendStatus] = useState<{ loading: boolean; msg: string; error?: boolean }>({
     loading: false,
     msg: ''
@@ -94,10 +102,12 @@ export default function RecruiterEmailTemplates() {
 
   const subjectInputRef = useRef<HTMLInputElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const syncedTemplateSignatureRef = useRef<string>('');
+  const currentUserId = String(authService.getCurrentUser()?.id || authService.getCurrentUser()?.email || 'anon');
 
   // Fetch Templates (Scoped specifically to logged in Recruiter's Company)
   const { data: rawData, isLoading: templatesLoading } = useQuery({
-    queryKey: ['recruiterEmailTemplates'],
+    queryKey: ['recruiterEmailTemplates', currentUserId],
     queryFn: async () => {
       try {
         const res = await api.get('/recruiter/email-templates');
@@ -108,30 +118,43 @@ export default function RecruiterEmailTemplates() {
     }
   });
 
-  const allTemplates: EmailTemplate[] = Array.isArray(rawData) ? rawData : (rawData?.templates || []);
+  const allTemplates: EmailTemplate[] = useMemo(
+    () => (Array.isArray(rawData) ? rawData : (rawData?.templates || [])),
+    [rawData]
+  );
   const companyInfo = !Array.isArray(rawData) ? rawData?.company : null;
 
-  // Filter for recruiter relevant candidate templates
-  const recruiterTemplates = allTemplates.filter(
-    (t) => t.code !== 'REGISTRATION_OTP' && t.code !== 'ANNOUNCEMENT'
-  );
-  const displayTemplates = recruiterTemplates.length > 0 ? recruiterTemplates : allTemplates;
+  const displayTemplates = useMemo(() => {
+    const filtered = allTemplates.filter(
+      (t) => t.code !== 'REGISTRATION_OTP' && t.code !== 'ANNOUNCEMENT'
+    );
+    return filtered.length > 0 ? filtered : allTemplates;
+  }, [allTemplates]);
 
-  // Sync selected template form
+  // Sync form state ONLY when switching templates or when server returns a newer saved version
   useEffect(() => {
-    if (displayTemplates.length > 0) {
-      const current = displayTemplates.find((t) => t.code === selectedTemplateCode) || displayTemplates[0];
-      if (current) {
-        setSelectedTemplateCode(current.code);
-        setTemplateName(current.name);
-        setLanguage(current.language || 'English (English)');
-        setCustomReplyTo(Boolean(current.customReplyTo));
-        setReplyToAddress(current.replyTo || '');
-        setSubject(current.subject || '');
-        setBody(current.body || '');
-      }
+    if (displayTemplates.length === 0) return;
+    const current = displayTemplates.find((t) => t.code === selectedTemplateCode) || displayTemplates[0];
+    if (!current) return;
+
+    const sig = `${currentUserId}:${current.code}:${current.updatedAt || ''}`;
+    if (syncedTemplateSignatureRef.current !== sig) {
+      syncedTemplateSignatureRef.current = sig;
+      setSelectedTemplateCode(current.code);
+      setTemplateName(current.name);
+      setLanguage(current.language || 'English (English)');
+      setCustomReplyTo(Boolean(current.customReplyTo));
+      setReplyToAddress(current.replyTo || '');
+      setSubject(current.subject || '');
+      setBody(current.body || '');
     }
-  }, [displayTemplates, selectedTemplateCode]);
+  }, [displayTemplates, selectedTemplateCode, currentUserId]);
+
+  const showToastSuccess = (msg: string) => {
+    setSaveErrorMsg('');
+    setSaveSuccessMsg(msg);
+    setTimeout(() => setSaveSuccessMsg(''), 3500);
+  };
 
   // Update Template Mutation
   const updateTemplateMutation = useMutation({
@@ -139,14 +162,64 @@ export default function RecruiterEmailTemplates() {
       const res = await api.put(`/recruiter/email-templates/${payload.code}`, payload.data);
       return res.data;
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      const updated = res?.template;
+      if (updated) {
+        syncedTemplateSignatureRef.current = `${currentUserId}:${updated.code}:${updated.updatedAt || ''}`;
+      }
       queryClient.invalidateQueries({ queryKey: ['recruiterEmailTemplates'] });
-      setSaveSuccessMsg('Template saved successfully!');
-      setTimeout(() => setSaveSuccessMsg(''), 3000);
+      showToastSuccess('Template saved successfully!');
+    },
+    onError: (err: any) => {
+      setSaveErrorMsg(err?.response?.data?.message || 'Failed to save template changes.');
+    }
+  });
+
+  // Create New Custom Template Mutation
+  const createTemplateMutation = useMutation({
+    mutationFn: async (payload: { name: string; subject: string; body: string; language?: string }) => {
+      const res = await api.post('/recruiter/email-templates', payload);
+      return res.data;
+    },
+    onSuccess: (res) => {
+      const created = res?.template;
+      setIsCreateModalOpen(false);
+      setNewTplName('');
+      setNewTplSubject('');
+      setNewTplBody('');
+      if (created?.code) {
+        syncedTemplateSignatureRef.current = '';
+        setSelectedTemplateCode(created.code);
+      }
+      queryClient.invalidateQueries({ queryKey: ['recruiterEmailTemplates'] });
+      showToastSuccess('New custom email template created!');
+    },
+    onError: (err: any) => {
+      setSaveErrorMsg(err?.response?.data?.message || 'Failed to create custom template.');
+    }
+  });
+
+  // Delete Custom Template or Reset Built-in Template Mutation
+  const deleteTemplateMutation = useMutation({
+    mutationFn: async (code: string) => {
+      const res = await api.delete(`/recruiter/email-templates/${code}`);
+      return res.data;
+    },
+    onSuccess: (res) => {
+      syncedTemplateSignatureRef.current = '';
+      if (res?.deleted) {
+        setSelectedTemplateCode('INTERVIEW_REMINDER');
+      }
+      queryClient.invalidateQueries({ queryKey: ['recruiterEmailTemplates'] });
+      showToastSuccess(res?.message || 'Template removed/reset successfully!');
+    },
+    onError: (err: any) => {
+      setSaveErrorMsg(err?.response?.data?.message || 'Failed to delete/reset template.');
     }
   });
 
   const handleSaveTemplate = () => {
+    setSaveErrorMsg('');
     updateTemplateMutation.mutate({
       code: selectedTemplateCode,
       data: {
@@ -160,27 +233,44 @@ export default function RecruiterEmailTemplates() {
     });
   };
 
+  const handleCreateTemplate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTplName.trim() || !newTplSubject.trim() || !newTplBody.trim()) {
+      setSaveErrorMsg('Please fill in template name, subject, and body.');
+      return;
+    }
+    createTemplateMutation.mutate({
+      name: newTplName.trim(),
+      subject: newTplSubject,
+      body: newTplBody,
+      language
+    });
+  };
+
+  const isCustomTemplate = selectedTemplateCode.startsWith('CUSTOM_');
+
+  const handleDeleteOrResetTemplate = () => {
+    const confirmMsg = isCustomTemplate
+      ? `Delete custom template "${templateName}" permanently?`
+      : `Reset "${templateName}" back to the default JoBuffer template?`;
+    if (window.confirm(confirmMsg)) {
+      deleteTemplateMutation.mutate(selectedTemplateCode);
+    }
+  };
+
   const handleInsertVariable = (tag: string) => {
     if (activeInputFocus === 'subject') {
       const el = subjectInputRef.current;
-      if (el) {
-        const start = el.selectionStart || 0;
-        const end = el.selectionEnd || 0;
-        const newSub = subject.substring(0, start) + ' ' + tag + ' ' + subject.substring(end);
-        setSubject(newSub);
-      } else {
-        setSubject((prev) => prev + ' ' + tag);
-      }
+      const start = el?.selectionStart ?? subject.length;
+      const end = el?.selectionEnd ?? subject.length;
+      setSubject((prev) => prev.substring(0, start) + tag + prev.substring(end));
+      requestAnimationFrame(() => el?.focus());
     } else {
       const el = bodyTextareaRef.current;
-      if (el) {
-        const start = el.selectionStart || 0;
-        const end = el.selectionEnd || 0;
-        const newBody = body.substring(0, start) + tag + body.substring(end);
-        setBody(newBody);
-      } else {
-        setBody((prev) => prev + ' ' + tag);
-      }
+      const start = el?.selectionStart ?? body.length;
+      const end = el?.selectionEnd ?? body.length;
+      setBody((prev) => prev.substring(0, start) + tag + prev.substring(end));
+      requestAnimationFrame(() => el?.focus());
     }
     setIsVariableDropdownOpen(false);
   };
@@ -233,7 +323,7 @@ export default function RecruiterEmailTemplates() {
       '{interview_time}': '10:30 AM IST',
       '{user_first_name}': 'Sarah',
       '{user_last_name}': 'Recruiter',
-      '{action_url}': `${import.meta.env.VITE_FRONTEND_URL || 'https://jobuffer.com'}/login`
+      '{action_url}': `${import.meta.env.VITE_CANDIDATE_FRONTEND_URL || 'http://localhost:5174'}/login?redirect=/applications`
     };
 
     let pSub = subject;
@@ -336,6 +426,18 @@ export default function RecruiterEmailTemplates() {
         </div>
       )}
 
+      {saveErrorMsg && (
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center justify-between gap-3 animate-in fade-in">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <span className="text-sm font-semibold">{saveErrorMsg}</span>
+          </div>
+          <button type="button" onClick={() => setSaveErrorMsg('')} className="text-rose-500 hover:text-rose-700 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Main Container */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
         {/* Sub-Header Tabs */}
@@ -380,9 +482,24 @@ export default function RecruiterEmailTemplates() {
             {/* Sidebar Submenu */}
             <div className="w-full lg:w-64 border-b lg:border-b-0 lg:border-r border-gray-200 p-5 bg-gray-50/50 space-y-6">
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400 block mb-2.5">
-                  Recruitment Triggers
-                </span>
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    Recruitment Triggers
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewTplName('');
+                      setNewTplSubject('');
+                      setNewTplBody('Hi {candidate_name},\n\n\n\nBest regards,\n{company_name}');
+                      setIsCreateModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition shadow-2xs cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    New Template
+                  </button>
+                </div>
                 <div className="space-y-1">
                   {templatesLoading ? (
                     <div className="py-4 text-center text-xs text-gray-400">Loading templates...</div>
@@ -390,8 +507,12 @@ export default function RecruiterEmailTemplates() {
                     displayTemplates.map((tpl) => (
                       <button
                         key={tpl.code}
-                        onClick={() => setSelectedTemplateCode(tpl.code)}
-                        className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition flex items-center justify-between ${
+                        type="button"
+                        onClick={() => {
+                          syncedTemplateSignatureRef.current = '';
+                          setSelectedTemplateCode(tpl.code);
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 rounded-xl text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
                           selectedTemplateCode === tpl.code
                             ? 'bg-blue-600 text-white shadow-xs'
                             : 'text-gray-700 hover:bg-gray-200/60'
@@ -653,11 +774,21 @@ export default function RecruiterEmailTemplates() {
                   <span>{updateTemplateMutation.isPending ? 'Saving...' : 'Saved'}</span>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleDeleteOrResetTemplate}
+                    disabled={deleteTemplateMutation.isPending}
+                    className="px-3.5 py-2 border border-rose-200 hover:bg-rose-50 text-rose-600 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {isCustomTemplate ? 'Delete Template' : 'Reset Default'}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setIsTestEmailModalOpen(true)}
-                    className="px-4 py-2 border border-gray-300 hover:border-gray-400 text-gray-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="px-4 py-2 border border-gray-300 hover:border-gray-400 text-gray-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     Send Test Email
@@ -666,7 +797,7 @@ export default function RecruiterEmailTemplates() {
                   <button
                     type="button"
                     onClick={() => setIsPreviewModalOpen(true)}
-                    className="px-4 py-2 border border-gray-300 hover:border-blue-600 hover:text-blue-600 text-gray-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
+                    className="px-4 py-2 border border-gray-300 hover:border-blue-600 hover:text-blue-600 text-gray-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
                     Email preview
@@ -676,7 +807,7 @@ export default function RecruiterEmailTemplates() {
                     type="button"
                     onClick={handleSaveTemplate}
                     disabled={updateTemplateMutation.isPending}
-                    className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-md disabled:opacity-50"
+                    className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-md disabled:opacity-50 cursor-pointer"
                   >
                     {updateTemplateMutation.isPending ? 'Saving...' : 'Save Template'}
                   </button>
@@ -834,9 +965,9 @@ export default function RecruiterEmailTemplates() {
 
                 <button
                   onClick={() => setIsPreviewModalOpen(false)}
-                  className="p-1.5 text-gray-400 hover:text-gray-600 rounded-full"
+                  className="p-1.5 text-gray-400 hover:text-gray-600 rounded-full cursor-pointer"
                 >
-                  <Trash2 className="w-5 h-5" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
@@ -962,6 +1093,91 @@ export default function RecruiterEmailTemplates() {
                   className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50"
                 >
                   {testSendStatus.loading ? 'Sending...' : 'Send Test'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create New Custom Template Modal */}
+      {isCreateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 relative">
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(false)}
+              className="absolute top-4 right-4 p-1.5 text-gray-400 hover:text-gray-600 rounded-full cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <Plus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Create New Email Template</h3>
+                <p className="text-xs text-gray-500">Insert a custom outreach or pipeline email template for your company</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleCreateTemplate} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                  Template Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Technical Assignment Follow-up"
+                  value={newTplName}
+                  onChange={(e) => setNewTplName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                  Email Subject *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Next Step: Coding Assignment for {job_title} at {company_name}"
+                  value={newTplSubject}
+                  onChange={(e) => setNewTplSubject(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">
+                  Email Body *
+                </label>
+                <textarea
+                  rows={7}
+                  required
+                  value={newTplBody}
+                  onChange={(e) => setNewTplBody(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-xs text-gray-900 focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={createTemplateMutation.isPending}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  {createTemplateMutation.isPending ? 'Creating...' : 'Create Template'}
                 </button>
               </div>
             </form>

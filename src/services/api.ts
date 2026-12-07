@@ -1,5 +1,7 @@
 import axios from 'axios';
 
+const CLOUD_API_V1_URL = 'https://api.jobuffer.com/api/v1';
+
 const getBaseUrl = () => {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
@@ -8,7 +10,11 @@ const getBaseUrl = () => {
       return '/api/v1';
     }
   }
-  return import.meta.env.VITE_API_URL || 'https://api.jobuffer.com/api/v1';
+  const envApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+  if (envApiUrl && (envApiUrl.startsWith('http://') || envApiUrl.startsWith('https://'))) {
+    return envApiUrl;
+  }
+  return CLOUD_API_V1_URL;
 };
 
 const api = axios.create({
@@ -32,10 +38,31 @@ api.interceptors.request.use(
   }
 );
 
-// Global response interceptor: only 401 (unauthorized / token expired) resets session
+// Global response interceptor: auto-heal static host 405/HTML responses to live Cloud API; 401 resets session
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const orig: any = response.config;
+    if (
+      typeof response.data === 'string' &&
+      response.data.trim().toLowerCase().startsWith('<!doctype') &&
+      orig &&
+      !orig._cloudRetried
+    ) {
+      orig._cloudRetried = true;
+      orig.baseURL = CLOUD_API_V1_URL;
+      api.defaults.baseURL = CLOUD_API_V1_URL;
+      return api(orig);
+    }
+    return response;
+  },
   (error) => {
+    const orig = error.config;
+    if (error.response?.status === 405 && orig && !orig._cloudRetried) {
+      orig._cloudRetried = true;
+      orig.baseURL = CLOUD_API_V1_URL;
+      api.defaults.baseURL = CLOUD_API_V1_URL;
+      return api(orig);
+    }
     if (error.response && error.response.status === 401) {
       // Don't redirect if already on login or register
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {

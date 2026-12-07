@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Bell, 
   Search, 
@@ -18,6 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { useRecruiterPlan } from '../hooks/useRecruiterPlan';
 import UpgradeToProModal from '../components/recruiter/UpgradeToProModal';
+import { authService } from '../services/auth';
 
 export interface NavItem {
   name: string;
@@ -37,6 +38,23 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
   const [profileOpen, setProfileOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const mainContentRef = useRef<HTMLElement | null>(null);
+
+  // Reset scroll position to the top whenever navigating between pages
+  useEffect(() => {
+    const resetMainScroll = () => {
+      if (mainContentRef.current) {
+        mainContentRef.current.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        mainContentRef.current.scrollTop = 0;
+      }
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+    };
+    resetMainScroll();
+    const rafId = window.requestAnimationFrame(resetMainScroll);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [location.pathname, location.search]);
 
   // Route Guard: enforce authentication and role access
   useEffect(() => {
@@ -69,6 +87,21 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
     }
   });
 
+  const { data: branding } = useQuery({
+    queryKey: ['platformBranding'],
+    queryFn: async () => {
+      try {
+        const res = await api.get('/auth/branding');
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+    staleTime: 60000
+  });
+
+  const brandLogoSrc = branding?.logoUrl ? branding.logoUrl : '/logo.png?v=20261104';
+
   // Query unread notifications for badge
   const { data: notifData } = useQuery({
     queryKey: ['headerNotifications', role],
@@ -89,8 +122,7 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
   const unreadCount = notifData?.unreadCount || 0;
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    authService.logout();
     navigate('/login');
   };
 
@@ -123,29 +155,29 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
   }
 
   return (
-    <div className="h-screen flex bg-gray-50 overflow-hidden font-sans text-gray-900">
+    <div className="h-screen flex bg-gradient-to-br from-[#FDF9F3] via-[#FAF7F2] to-[#F4F1FA] overflow-hidden font-sans text-slate-900">
       
       {/* Mobile sidebar backdrop */}
       {sidebarOpen && (
         <div 
-          className="fixed inset-0 z-40 bg-gray-900/60 lg:hidden transition-opacity backdrop-blur-xs"
+          className="fixed inset-0 z-40 bg-slate-900/50 lg:hidden transition-opacity backdrop-blur-xs"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside className={clsx(
-        "fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-300 lg:translate-x-0 lg:static lg:inset-0 flex flex-col justify-between shadow-xl lg:shadow-xs",
+        "fixed inset-y-0 left-0 z-50 w-64 bg-[#F7EFE5]/95 border-r border-[#EAE0D5] transform transition-transform duration-300 lg:translate-x-0 lg:static lg:inset-0 flex flex-col justify-between shadow-xl lg:shadow-none",
         sidebarOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         {/* Brand Header */}
         <div>
-          <div className="flex items-center justify-between h-16 px-6 border-b border-gray-200">
+          <div className="flex items-center justify-between h-16 px-6 border-b border-[#EAE0D5]">
             <div className="flex items-center space-x-3 cursor-pointer" onClick={() => navigate(`/${role}/dashboard`)}>
-              <img src="/logo.png?v=20261104" alt="JoBuffer Logo" className="w-10 h-10 object-contain" />
+              <img src={brandLogoSrc} alt="JoBuffer Logo" className="w-10 h-10 object-contain rounded-lg" />
               <img src="/logo-name.png?v=20261104" alt="JoBuffer" className="h-7 object-contain" />
             </div>
-            <button className="lg:hidden text-gray-400 hover:text-gray-600 p-1 rounded-lg" onClick={() => setSidebarOpen(false)}>
+            <button className="lg:hidden text-slate-400 hover:text-slate-600 p-1 rounded-lg" onClick={() => setSidebarOpen(false)}>
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -153,9 +185,9 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
           {/* Navigation Links */}
           <div className="px-3 py-4 overflow-y-auto max-h-[calc(100vh-140px)]">
             {groupedItems.map((group, gIdx) => (
-              <div key={gIdx} className={clsx(gIdx > 0 && "mt-5 pt-4 border-t border-gray-100")}>
+              <div key={gIdx} className={clsx(gIdx > 0 && "mt-5 pt-4 border-t border-[#EAE0D5]/80")}>
                 {group.sectionTitle && (
-                  <p className="px-3 text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">
+                  <p className="px-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                     {group.sectionTitle}
                   </p>
                 )}
@@ -170,8 +202,8 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
                         className={({ isActive }) => clsx(
                           "flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all group",
                           isActive 
-                            ? "bg-blue-50 text-blue-700 shadow-xs" 
-                            : "text-gray-600 hover:bg-gray-100/80 hover:text-gray-900"
+                            ? "bg-[#EDE9FE] text-indigo-700 shadow-2xs" 
+                            : "text-slate-600 hover:bg-[#EFE6DA]/80 hover:text-slate-900"
                         )}
                       >
                         {({ isActive }) => (
@@ -179,16 +211,16 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
                             <div className="flex items-center">
                               <item.icon className={clsx(
                                 "flex-shrink-0 w-4 h-4 mr-3 transition-colors",
-                                isActive ? "text-blue-600" : "text-gray-400 group-hover:text-gray-600"
+                                isActive ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-600"
                               )} />
                               <span>{item.name}</span>
                             </div>
                             {isNotifications && unreadCount > 0 ? (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white">
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
                                 {unreadCount}
                               </span>
                             ) : item.badge ? (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-600">
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-white/80 text-slate-600">
                                 {item.badge}
                               </span>
                             ) : null}
@@ -204,21 +236,21 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
         </div>
 
         {/* Sidebar Footer User Info */}
-        <div className="p-3 border-t border-gray-200 bg-gray-50/60">
-          <div className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-200 shadow-2xs">
+        <div className="p-3 border-t border-[#EAE0D5] bg-[#F3E9DD]/60">
+          <div className="flex items-center justify-between p-2 rounded-xl bg-white/90 border border-[#EAE0D5] shadow-2xs">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">
-                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'RC'}
+              <div className="w-8 h-8 rounded-lg bg-[#1E1E2E] text-white flex items-center justify-center text-xs font-bold flex-shrink-0">
+                {user?.name ? user.name.slice(0, 2).toUpperCase() : (role === 'admin' ? 'SY' : 'RC')}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-gray-900 truncate">{user?.name || 'Recruiter'}</p>
-                <p className="text-[10px] text-gray-500 truncate capitalize">{role} Portal</p>
+                <p className="text-xs font-bold text-slate-900 truncate">{user?.name || (role === 'admin' ? 'System Admin' : 'Recruiter')}</p>
+                <p className="text-[10px] text-slate-500 truncate capitalize">{role} Portal</p>
               </div>
             </div>
             <button
               onClick={handleLogout}
               title="Sign out"
-              className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -229,7 +261,7 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Navbar */}
-        <header className="relative z-30 bg-white border-b border-gray-200 h-16 flex items-center justify-between px-3 sm:px-6 lg:px-8 shadow-xs">
+        <header className="relative z-30 bg-white/85 backdrop-blur-md border-b border-[#EAE0D5] h-16 flex items-center justify-between px-3 sm:px-6 lg:px-8 shadow-2xs">
           <div className="flex items-center flex-1 min-w-0">
             <button 
               type="button"
@@ -245,7 +277,7 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
               className="flex items-center space-x-2 lg:hidden cursor-pointer mr-3"
               onClick={() => navigate(`/${role}/dashboard`)}
             >
-              <img src="/logo.png?v=20261104" alt="JoBuffer Logo" className="w-7 h-7 object-contain" />
+              <img src={brandLogoSrc} alt="JoBuffer Logo" className="w-7 h-7 object-contain rounded" />
             </div>
 
             {/* Global Search */}
@@ -257,10 +289,10 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
                 type="text"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
-                className="block w-full pl-9 pr-3 py-2 border border-gray-200 rounded-xl leading-5 bg-gray-50 focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs font-medium transition-all"
+                className="block w-full pl-9 pr-3 py-2 border border-[#E6DFD5] rounded-xl leading-5 bg-[#FAF7F2] focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-400 focus:border-transparent text-xs font-medium transition-all"
               />
               {!globalSearch && (
-                <span className="absolute left-9 top-2.5 text-xs text-gray-400 pointer-events-none">
+                <span className="absolute left-9 top-2.5 text-xs text-slate-400 pointer-events-none">
                   Search talent, jobs, or applications...
                 </span>
               )}
@@ -330,7 +362,7 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
                 className="flex items-center space-x-2 p-1.5 rounded-xl hover:bg-gray-100 transition-colors focus:outline-none cursor-pointer relative z-40"
                 onClick={() => setProfileOpen(!profileOpen)}
               >
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold shadow-xs">
+                <div className="w-8 h-8 rounded-xl bg-[#1E1E2E] flex items-center justify-center text-white text-xs font-bold shadow-xs">
                   {user?.name ? user.name.slice(0, 2).toUpperCase() : (role === 'admin' ? 'SY' : 'RC')}
                 </div>
                 <div className="hidden md:flex flex-col items-start text-left">
@@ -453,7 +485,7 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 relative overflow-y-auto focus:outline-none bg-gray-50/50">
+        <main ref={mainContentRef} className="flex-1 relative overflow-y-auto focus:outline-none bg-transparent">
           <div className="py-6 px-4 sm:px-6 lg:px-8">
             <Outlet />
           </div>
@@ -466,7 +498,8 @@ export default function DashboardLayout({ role, navItems }: DashboardLayoutProps
           isOpen={recruiterPlan.isModalOpen}
           onClose={recruiterPlan.closeUpgradeModal}
           featureLocked={recruiterPlan.modalFeature}
-          onActivatePro={(paymentDetails) => recruiterPlan.activatePlan({ plan: 'PRO', paymentDetails })}
+          onActivatePro={(paymentDetails) => recruiterPlan.activatePlanAsync({ plan: 'PRO', paymentDetails })}
+          onActivatePlan={(targetPlan) => recruiterPlan.activatePlan({ plan: targetPlan })}
           isActivating={recruiterPlan.isActivating}
           currentPlan={recruiterPlan.plan}
           pricing={recruiterPlan.pricing}

@@ -11,7 +11,8 @@ import {
   Clock, 
   Info, 
   Loader2,
-  ArrowRight
+  ArrowRight,
+  X
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../services/api';
@@ -30,6 +31,7 @@ export default function RecruiterNotifications() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [filterType, setFilterType] = useState('ALL');
+  const [selectedNotif, setSelectedNotif] = useState<NotificationItem | null>(null);
 
   // Fetch Notifications
   const { data, isLoading } = useQuery({
@@ -117,18 +119,47 @@ export default function RecruiterNotifications() {
     }
   };
 
+  const resolveNotificationTarget = (notif: NotificationItem): string | null => {
+    const rawLink = (notif.link || '').trim();
+    const upperType = (notif.type || '').toUpperCase();
+
+    // Never redirect to login or mobile app tabs from inside Recruiter portal
+    if (rawLink.startsWith('/recruiter/') && rawLink !== '/recruiter/notifications') {
+      return rawLink;
+    }
+
+    if (upperType === 'SYSTEM' || rawLink === '/login' || rawLink === '/recruiter/notifications') {
+      return null;
+    }
+
+    if (
+      ['APPLICATION', 'INTERVIEW', 'SHORTLISTED', 'SELECTED', 'HIRED', 'OFFER', 'REJECTED'].includes(upperType) ||
+      rawLink.includes('applications') ||
+      rawLink.includes('interviews')
+    ) {
+      return '/recruiter/applications';
+    }
+
+    if (upperType === 'MESSAGE' || rawLink.includes('candidates')) {
+      return '/recruiter/candidates';
+    }
+
+    if (rawLink.includes('jobs')) {
+      return '/recruiter/jobs';
+    }
+
+    return null;
+  };
+
   const handleNotificationClick = (notif: NotificationItem) => {
     if (!notif.read) {
       markReadMutation.mutate(notif.id);
     }
-    if (notif.link) {
-      navigate(notif.link);
-    } else if (notif.type.toUpperCase() === 'APPLICATION') {
-      navigate('/recruiter/applications');
-    } else if (notif.type.toUpperCase() === 'INTERVIEW') {
-      navigate('/recruiter/interviews');
-    } else if (notif.type.toUpperCase() === 'MESSAGE') {
-      navigate('/recruiter/messages');
+    const targetRoute = resolveNotificationTarget(notif);
+    if (targetRoute) {
+      navigate(targetRoute);
+    } else {
+      setSelectedNotif(notif);
     }
   };
 
@@ -152,7 +183,7 @@ export default function RecruiterNotifications() {
             )}
           </div>
           <p className="text-gray-500 text-xs md:text-sm mt-1">
-            Real-time candidate submissions, interview updates, messages, and platform notifications.
+            Real-time candidate submissions, application updates, and platform notifications.
           </p>
         </div>
 
@@ -174,8 +205,6 @@ export default function RecruiterNotifications() {
           { id: 'ALL', label: 'All Alerts' },
           { id: 'UNREAD', label: `Unread (${unreadCount})` },
           { id: 'APPLICATION', label: 'Applications' },
-          { id: 'INTERVIEW', label: 'Interviews' },
-          { id: 'MESSAGE', label: 'Messages' },
           { id: 'SYSTEM', label: 'System' },
         ].map((tab) => (
           <button
@@ -269,6 +298,63 @@ export default function RecruiterNotifications() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Notification Details Modal (for SYSTEM alerts / announcements without a sub-page route) */}
+      {selectedNotif && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in"
+          onClick={() => setSelectedNotif(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 border border-gray-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 pb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {getNotificationIcon(selectedNotif.type)}
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-gray-900 leading-snug">{selectedNotif.title}</h3>
+                  <p className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {formatTimeAgo(selectedNotif.createdAt)} • {selectedNotif.type}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedNotif(null)}
+                className="p-1 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">
+              {selectedNotif.message}
+            </p>
+
+            <div className="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedNotif(null);
+                  navigate('/recruiter/applications');
+                }}
+                className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                View Applications
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedNotif(null)}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

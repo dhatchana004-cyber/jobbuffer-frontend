@@ -10,7 +10,8 @@ import {
   Layers, 
   ShieldAlert, 
   Bell, 
-  Settings 
+  Settings,
+  Database
 } from 'lucide-react';
 import DashboardLayout, { type NavItem } from './DashboardLayout';
 
@@ -19,6 +20,7 @@ const navItems: NavItem[] = [
   { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, section: 'Core Platform' },
   { name: 'Jobs', href: '/admin/jobs', icon: Briefcase, section: 'Core Platform' },
   { name: 'Applications', href: '/admin/applications', icon: FileText, section: 'Core Platform' },
+  { name: 'Orassys', href: '/admin/orassys', icon: Database, section: 'Core Platform' },
 
   // 2. User & Talent Directory
   { name: 'Users', href: '/admin/users', icon: Users, section: 'User & Talent Directory' },

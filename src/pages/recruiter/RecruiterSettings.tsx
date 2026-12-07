@@ -13,11 +13,15 @@ import {
   Check, 
   Receipt,
   CreditCard,
-  ExternalLink
+  ExternalLink,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
+import { authService } from '../../services/auth';
 import { useRecruiterPlan } from '../../hooks/useRecruiterPlan';
+import UpgradeToProModal from '../../components/recruiter/UpgradeToProModal';
 
 export default function RecruiterSettings() {
   const queryClient = useQueryClient();
@@ -32,8 +36,12 @@ export default function RecruiterSettings() {
     hasAts,
     subscription,
     pricing,
+    isModalOpen,
+    modalFeature,
     openUpgradeModal,
+    closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating
   } = useRecruiterPlan();
 
@@ -43,7 +51,7 @@ export default function RecruiterSettings() {
     queryFn: async () => {
       try {
         const res = await api.get('/recruiter/subscription/payments');
-        return res.data?.payments || [];
+        return Array.isArray(res.data) ? res.data : (res.data?.payments || []);
       } catch {
         return [];
       }
@@ -61,20 +69,28 @@ export default function RecruiterSettings() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
+  const sessionUser = authService.getCurrentUser();
+  const currentUserId = String(sessionUser?.id || sessionUser?.email || 'anon');
+
   const { data: user } = useQuery({
-    queryKey: ['me'],
+    queryKey: ['me', currentUserId],
     queryFn: async () => {
       try {
         const res = await api.get('/auth/me');
         return res.data;
       } catch {
-        return { name: 'Harish', email: 'harishselva1305@gmail.com', phone: '+91 9444123456' };
+        return authService.getCurrentUser();
       }
     }
   });
+
+  const accountEmail = (user?.email || sessionUser?.email || '').trim();
 
   useEffect(() => {
     if (user) {
@@ -89,7 +105,7 @@ export default function RecruiterSettings() {
       return res.data;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(['me'], data);
+      queryClient.setQueryData(['me', currentUserId], data);
       queryClient.invalidateQueries({ queryKey: ['me'] });
       setSaveSuccess('Profile information updated successfully!');
       setSaveError('');
@@ -102,18 +118,24 @@ export default function RecruiterSettings() {
 
   const updatePasswordMutation = useMutation({
     mutationFn: async () => {
-      const res = await api.put('/auth/me', { currentPassword, newPassword });
+      const res = await api.put('/auth/me', {
+        currentPassword: currentPassword.trim(),
+        newPassword: newPassword.trim()
+      });
       return res.data;
     },
-    onSuccess: () => {
-      setPasswordSuccess('Password changed successfully!');
+    onSuccess: (data) => {
+      queryClient.setQueryData(['me', currentUserId], data);
+      queryClient.invalidateQueries({ queryKey: ['me'] });
+      setPasswordSuccess('Password changed successfully! Use your new password on your next login.');
       setPasswordError('');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setTimeout(() => setPasswordSuccess(''), 3500);
+      setTimeout(() => setPasswordSuccess(''), 4000);
     },
     onError: (err: any) => {
+      setPasswordSuccess('');
       setPasswordError(err.response?.data?.message || 'Failed to update password. Check your current password.');
     }
   });
@@ -130,11 +152,14 @@ export default function RecruiterSettings() {
 
   const handleSavePassword = (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword !== confirmPassword) {
+    setPasswordError('');
+    const cleanNew = newPassword.trim();
+    const cleanConfirm = confirmPassword.trim();
+    if (cleanNew !== cleanConfirm) {
       setPasswordError('New password and confirm password do not match.');
       return;
     }
-    if (newPassword.length < 6) {
+    if (cleanNew.length < 6) {
       setPasswordError('New password must be at least 6 characters.');
       return;
     }
@@ -597,7 +622,7 @@ export default function RecruiterSettings() {
                               {p.paymentMethod}
                             </td>
                             <td className="px-4 py-3 text-gray-500 font-medium">
-                              {new Date(p.createdAt).toLocaleDateString('en-IN', {
+                              {new Date(p.paidAt || p.createdAt).toLocaleDateString('en-IN', {
                                 day: '2-digit',
                                 month: 'short',
                                 year: 'numeric'
@@ -651,45 +676,79 @@ export default function RecruiterSettings() {
               <div className="space-y-4 max-w-md">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
-                    Current Password *
+                    Account Email
                   </label>
-                  <input 
-                    type="password" 
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 text-xs outline-none" 
+                  <input
+                    type="email"
+                    name="username"
+                    autoComplete="username"
+                    readOnly
+                    value={accountEmail}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-gray-600 text-xs font-semibold outline-none cursor-not-allowed"
                   />
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Password will be updated only for this account.
+                  </p>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
-                    New Password *
-                  </label>
-                  <input 
-                    type="password" 
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    minLength={6}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 text-xs outline-none" 
-                  />
-                  <p className="text-[11px] text-gray-400 mt-1">Must be at least 6 characters long.</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
-                    Confirm New Password *
-                  </label>
-                  <input 
-                    type="password" 
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    minLength={6}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 text-xs outline-none" 
-                  />
-                </div>
+                {[
+                  {
+                    label: 'Current Password *',
+                    value: currentPassword,
+                    onChange: setCurrentPassword,
+                    show: showCurrentPassword,
+                    toggleShow: () => setShowCurrentPassword((v) => !v),
+                    autoComplete: 'current-password',
+                    minLength: undefined,
+                    helper: undefined
+                  },
+                  {
+                    label: 'New Password *',
+                    value: newPassword,
+                    onChange: setNewPassword,
+                    show: showNewPassword,
+                    toggleShow: () => setShowNewPassword((v) => !v),
+                    autoComplete: 'new-password',
+                    minLength: 6,
+                    helper: 'Must be at least 6 characters long.'
+                  },
+                  {
+                    label: 'Confirm New Password *',
+                    value: confirmPassword,
+                    onChange: setConfirmPassword,
+                    show: showConfirmPassword,
+                    toggleShow: () => setShowConfirmPassword((v) => !v),
+                    autoComplete: 'new-password',
+                    minLength: 6,
+                    helper: undefined
+                  }
+                ].map((field) => (
+                  <div key={field.label}>
+                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+                      {field.label}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={field.show ? 'text' : 'password'}
+                        value={field.value}
+                        onChange={(e) => field.onChange(e.target.value)}
+                        autoComplete={field.autoComplete}
+                        required
+                        minLength={field.minLength}
+                        className="w-full px-3.5 pr-10 py-2.5 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 text-xs outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={field.toggleShow}
+                        aria-label={field.show ? `Hide ${field.label}` : `Show ${field.label}`}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+                      >
+                        {field.show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    {field.helper && <p className="text-[11px] text-gray-400 mt-1">{field.helper}</p>}
+                  </div>
+                ))}
               </div>
 
               <div className="pt-4 flex justify-end border-t border-gray-100">
@@ -794,7 +853,7 @@ export default function RecruiterSettings() {
               <div className="flex justify-between py-1 border-b border-gray-100">
                 <span className="text-gray-500 font-medium">Date & Time</span>
                 <span className="text-gray-700 font-semibold">
-                  {new Date(selectedReceipt.createdAt).toLocaleString('en-IN')}
+                  {new Date(selectedReceipt.paidAt || selectedReceipt.createdAt).toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="flex justify-between py-2 bg-emerald-50 px-3 rounded-xl border border-emerald-100">
@@ -822,6 +881,18 @@ export default function RecruiterSettings() {
           </div>
         </div>
       )}
+
+      {/* Upgrade to PRO Modal */}
+      <UpgradeToProModal
+        isOpen={isModalOpen}
+        onClose={closeUpgradeModal}
+        featureLocked={modalFeature}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
+        isActivating={isActivating}
+        currentPlan={plan}
+        pricing={pricing}
+      />
     </div>
   );
 }

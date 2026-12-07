@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Settings as SettingsIcon,
   Globe,
@@ -22,7 +22,9 @@ import {
   TrendingUp,
   ArrowRight,
   Smartphone,
-  Zap
+  Zap,
+  Upload,
+  RotateCcw
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
@@ -198,7 +200,72 @@ export default function Settings() {
   const [showKey, setShowKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const [brandLogoUrl, setBrandLogoUrl] = useState('');
+  const [brandingError, setBrandingError] = useState<string | null>(null);
+
+  const { data: brandingData } = useQuery({
+    queryKey: ['platformBranding'],
+    queryFn: async () => {
+      try {
+        const res = await api.get('/admin/branding');
+        return res.data;
+      } catch {
+        return null;
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (brandingData) {
+      if (brandingData.logoUrl !== undefined) setBrandLogoUrl(brandingData.logoUrl || '');
+      if (brandingData.platformName) setPlatformName(brandingData.platformName);
+      if (brandingData.supportEmail) setSupportEmail(brandingData.supportEmail);
+    }
+  }, [brandingData]);
+
+  const saveBrandingMutation = useMutation({
+    mutationFn: async (payload: { logoUrl?: string; platformName?: string; supportEmail?: string }) => {
+      const res = await api.put('/admin/branding', payload);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['platformBranding'] });
+      setBrandingError(null);
+      setSaveSuccess(data?.message || 'Branding & platform settings saved successfully!');
+      setTimeout(() => setSaveSuccess(null), 3500);
+    },
+    onError: (err: any) => {
+      setBrandingError(err.response?.data?.message || 'Failed to save branding changes.');
+    }
+  });
+
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setBrandingError('Logo image must be under 2MB (.SVG or .PNG recommended).');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const uploadedUrl = reader.result;
+        setBrandLogoUrl(uploadedUrl);
+        setBrandingError(null);
+        saveBrandingMutation.mutate({ logoUrl: uploadedUrl });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
   const handleSave = (section: string) => {
+    if (section === 'General') {
+      saveBrandingMutation.mutate({ platformName, supportEmail });
+      return;
+    }
     setSaveSuccess(`${section} settings saved successfully.`);
     setTimeout(() => setSaveSuccess(null), 3000);
   };
@@ -351,7 +418,7 @@ export default function Settings() {
                   </label>
                   <input
                     type="url"
-                    defaultValue="https://app.jobuffer.com"
+                    defaultValue="https://recruiter.jobuffer.com"
                     readOnly
                     className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 text-sm font-mono text-gray-600 focus:outline-none cursor-not-allowed"
                   />
@@ -471,15 +538,55 @@ export default function Settings() {
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-2">
                     Primary Platform Emblem
                   </label>
-                  <div className="flex items-center gap-6">
-                    <div className="w-24 h-24 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center p-3 shadow-xs">
-                      <img src="/logo.png?v=20261104" alt="JoBuffer" className="w-16 h-16 object-contain" />
+                  <div className="flex flex-wrap items-center gap-6">
+                    <div className="w-24 h-24 bg-slate-50 border border-slate-200 rounded-2xl flex items-center justify-center p-3 shadow-xs overflow-hidden">
+                      <img
+                        src={brandLogoUrl || '/logo.png?v=20261104'}
+                        alt="JoBuffer"
+                        className="w-16 h-16 object-contain"
+                      />
                     </div>
-                    <div>
-                      <button className="px-4 py-2 bg-white border border-gray-300 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-50 transition">
-                        Upload Vector Logo (.SVG / .PNG)
-                      </button>
-                      <p className="text-xs text-gray-400 mt-2">Recommended resolution: 512x512px with transparent canvas.</p>
+                    <div className="space-y-2">
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
+                        onChange={handleLogoFileChange}
+                        className="hidden"
+                      />
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          disabled={saveBrandingMutation.isPending}
+                          onClick={() => logoInputRef.current?.click()}
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-50 hover:border-blue-400 transition cursor-pointer disabled:opacity-50"
+                        >
+                          {saveBrandingMutation.isPending ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                          ) : (
+                            <Upload className="w-3.5 h-3.5 text-blue-600" />
+                          )}
+                          <span>{saveBrandingMutation.isPending ? 'Uploading...' : 'Upload Vector Logo (.SVG / .PNG)'}</span>
+                        </button>
+                        {brandLogoUrl && (
+                          <button
+                            type="button"
+                            disabled={saveBrandingMutation.isPending}
+                            onClick={() => {
+                              setBrandLogoUrl('');
+                              saveBrandingMutation.mutate({ logoUrl: '' });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 rounded-xl text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Reset to Default</span>
+                          </button>
+                        )}
+                      </div>
+                      {brandingError && (
+                        <p className="text-xs font-semibold text-rose-600">{brandingError}</p>
+                      )}
+                      <p className="text-xs text-gray-400">Recommended resolution: 512x512px with transparent canvas (max 2MB).</p>
                     </div>
                   </div>
                 </div>

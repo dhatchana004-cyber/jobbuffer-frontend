@@ -1,38 +1,54 @@
 import api from './api';
+import { queryClient } from '../lib/queryClient';
+
+function persistSession(data: any, hintEmail?: string, hintRole?: string) {
+  if (!data?.token) return;
+  const user = data.user || {};
+  const normEmail = (hintEmail || user.email || '').toLowerCase().trim();
+
+  if (normEmail === 'admin@mail.com' || normEmail.startsWith('admin@') || hintRole === 'ADMIN') {
+    user.role = 'ADMIN';
+  } else if ((hintRole === 'RECRUITER' || user.role === 'RECRUITER') && user.role !== 'ADMIN') {
+    user.role = 'RECRUITER';
+  }
+
+  // Clear previous user's React Query cache & legacy global plan state before switching sessions
+  queryClient.clear();
+  localStorage.removeItem('recruiter_plan');
+  localStorage.setItem('token', data.token);
+  localStorage.setItem('user', JSON.stringify(user));
+  data.user = user;
+}
 
 export const authService = {
   login: async (credentials: any) => {
     const response = await api.post('/auth/login', credentials);
-    if (response.data.token) {
-      const user = response.data.user || {};
-      const normEmail = (credentials.email || user.email || '').toLowerCase().trim();
+    persistSession(response.data, credentials.email, credentials.role);
+    return response.data;
+  },
 
-      // Normalize role based on credentials or known admin/recruiter patterns
-      if (normEmail === 'admin@mail.com' || normEmail.startsWith('admin@') || credentials.role === 'ADMIN') {
-        user.role = 'ADMIN';
-      } else if ((credentials.role === 'RECRUITER' || user.role === 'RECRUITER') && user.role !== 'ADMIN') {
-        user.role = 'RECRUITER';
-      }
+  verifyOtp: async (payload: { email: string; otp: string }) => {
+    const response = await api.post('/auth/verify-otp', payload);
+    persistSession(response.data, payload.email);
+    return response.data;
+  },
 
-      localStorage.setItem('token', response.data.token);
-      localStorage.setItem('user', JSON.stringify(user));
-      response.data.user = user;
-    }
+  resendOtp: async (email: string) => {
+    const response = await api.post('/auth/resend-otp', { email });
     return response.data;
   },
   
   register: async (userData: any) => {
     const response = await api.post('/auth/register', userData);
-    if (response.data.token) {
-      localStorage.setItem('token', response.data.token);
-      localStorage.setItem('user', JSON.stringify(response.data.user));
-    }
+    persistSession(response.data, userData.email, userData.role);
     return response.data;
   },
 
   logout: () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    localStorage.removeItem('recruiter_plan');
+    queryClient.clear();
   },
 
   getCurrentUser: () => {

@@ -17,7 +17,8 @@ import {
   ChevronRight,
   Flame,
   Lock,
-  Crown
+  Crown,
+  Pencil
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
@@ -32,11 +33,13 @@ export default function JobsList() {
     isPro,
     maxJobs,
     subscription,
+    pricing,
     isModalOpen,
     modalFeature,
     openUpgradeModal,
     closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating
   } = useRecruiterPlan();
 
@@ -444,17 +447,29 @@ export default function JobsList() {
                     <ChevronRight className="w-3.5 h-3.5 text-blue-500" />
                   </button>
 
-                  {/* Quick Publish for Drafts */}
+                  {/* Edit & Quick Publish for Drafts */}
                   {job.status === 'DRAFT' && (
-                    <button
-                      onClick={() => updateStatusMutation.mutate({ jobId: job.id, status: 'PUBLISHED' })}
-                      disabled={updateStatusMutation.isPending}
-                      className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
-                      title="Publish this draft opening"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Publish Now</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/recruiter/jobs/edit/${job.id}`)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                        title="Edit this draft opening"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Draft</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateStatusMutation.mutate({ jobId: job.id, status: 'PUBLISHED' })}
+                        disabled={updateStatusMutation.isPending}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                        title="Publish this draft opening"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Publish Now</span>
+                      </button>
+                    </>
                   )}
 
                   {/* Actions Dropdown */}
@@ -469,6 +484,19 @@ export default function JobsList() {
 
                     {isDropdownOpen && (
                       <div className="absolute right-0 mt-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-200 py-1.5 z-30 animate-in fade-in zoom-in-95 duration-150 text-xs">
+                        {/* Edit Opening */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDropdown(null);
+                            navigate(`/recruiter/jobs/edit/${job.id}`);
+                          }}
+                          className="w-full px-4 py-2.5 text-left text-blue-700 hover:bg-blue-50 flex items-center gap-2 cursor-pointer font-semibold"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-blue-600" />
+                          Edit Job Details
+                        </button>
+
                         {/* Pause / Publish */}
                         {job.status === 'PUBLISHED' ? (
                           <button
@@ -533,9 +561,11 @@ export default function JobsList() {
         isOpen={isModalOpen}
         onClose={closeUpgradeModal}
         currentPlan={plan}
-        onActivatePlan={activatePlan}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
         isActivating={isActivating}
         triggerFeature={modalFeature}
+        pricing={pricing}
       />
     </div>
   );

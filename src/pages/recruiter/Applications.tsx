@@ -46,22 +46,25 @@ export default function ApplicationsPipeline() {
   const {
     plan,
     hasAts,
+    pricing,
     isModalOpen,
     modalFeature,
     openUpgradeModal,
     closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating
   } = useRecruiterPlan();
 
   // Filters & State
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedJobFilter, setSelectedJobFilter] = useState('ALL');
-  const [activeTab, setActiveTab] = useState<'ALL' | 'APPLIED' | 'SHORTLISTED' | 'REJECTED'>('ALL');
+  const [activeTab, setActiveTab] = useState<'ALL' | 'APPLIED' | 'VIEWED' | 'SHORTLISTED' | 'REJECTED'>('ALL');
   const [atsFilter, setAtsFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNSCORED'>('ALL');
   const [sortBy, setSortBy] = useState<'ATS_HIGH' | 'ATS_LOW' | 'RECENT' | 'OLDEST'>('RECENT');
   const [viewMode, setViewMode] = useState<'CARDS' | 'TABLE'>('TABLE');
   const [isScanning, setIsScanning] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Selected Candidate Detail Modal
   const [activeCandidate, setActiveCandidate] = useState<any | null>(null);
@@ -81,21 +84,16 @@ export default function ApplicationsPipeline() {
   };
 
   // Fetch Applications with strict recruiter multi-tenant isolation
-  const { data: candidates = [], isLoading } = useQuery({
+  const { data: candidates = [], isLoading, isFetching, refetch: refetchApplications } = useQuery({
     queryKey: ['recruiterApplications'],
     queryFn: async () => {
-      try {
-        const response = await api.get('/recruiter/applications');
-        if (Array.isArray(response.data)) {
-          return response.data;
-        }
-      } catch (err: any) {}
-      return [];
+      const response = await api.get('/recruiter/applications');
+      return Array.isArray(response.data) ? response.data : [];
     }
   });
 
   // Fetch Jobs for Dropdown Filter strictly belonging to this recruiter
-  const { data: jobs = [] } = useQuery({
+  const { data: jobs = [], refetch: refetchJobsFilter } = useQuery({
     queryKey: ['recruiterJobsForFilter'],
     queryFn: async () => {
       try {
@@ -105,6 +103,23 @@ export default function ApplicationsPipeline() {
       return [];
     }
   });
+
+  const handleRefreshApplications = async () => {
+    try {
+      setIsRefreshing(true);
+      await Promise.all([
+        refetchApplications(),
+        refetchJobsFilter(),
+        queryClient.invalidateQueries({ queryKey: ['recruiterDashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['recruiterDashboardStats'] }),
+      ]);
+      showToast('Applications list refreshed.', 'info');
+    } catch {
+      showToast('Failed to refresh applications. Please try again.', 'error');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   // Single Stage Update Mutation (Shortlist or Reject)
   const updateStageMutation = useMutation({
@@ -121,10 +136,12 @@ export default function ApplicationsPipeline() {
       const candidateName = activeCandidate?.id === variables.id ? activeCandidate.name : 'Candidate';
       if (variables.status === 'SHORTLISTED') {
         showToast(`⭐ ${candidateName} has been Shortlisted! You can now contact them directly.`, 'success');
+      } else if (variables.status === 'SCREENING') {
+        showToast(`👀 ${candidateName} marked as Application Viewed.`, 'info');
       } else if (variables.status === 'REJECTED') {
-        showToast(`❌ ${candidateName} has been marked as Rejected.`, 'info');
+        showToast(`❌ ${candidateName} marked as Not Shortlisted.`, 'info');
       } else {
-        showToast(`Status updated to ${variables.status}`, 'info');
+        showToast('Status updated to Applied.', 'info');
       }
 
       if (activeCandidate && activeCandidate.id === variables.id) {
@@ -258,7 +275,9 @@ export default function ApplicationsPipeline() {
 
     // 2. Status Tab Filter
     if (activeTab === 'APPLIED') {
-      if (cand.stage !== 'APPLIED' && cand.stage !== 'SCREENING') return false;
+      if (cand.stage && cand.stage !== 'APPLIED') return false;
+    } else if (activeTab === 'VIEWED') {
+      if (cand.stage !== 'SCREENING') return false;
     } else if (activeTab === 'SHORTLISTED') {
       if (cand.stage !== 'SHORTLISTED' && cand.stage !== 'INTERVIEW' && cand.stage !== 'SELECTED' && cand.stage !== 'HIRED') {
         return false;
@@ -309,7 +328,8 @@ export default function ApplicationsPipeline() {
 
   // Counts for tabs
   const countAll = applicantList.length;
-  const countApplied = applicantList.filter(c => c.stage === 'APPLIED' || c.stage === 'SCREENING').length;
+  const countApplied = applicantList.filter(c => !c.stage || c.stage === 'APPLIED').length;
+  const countViewed = applicantList.filter(c => c.stage === 'SCREENING').length;
   const countShortlisted = applicantList.filter(c => 
     c.stage === 'SHORTLISTED' || c.stage === 'INTERVIEW' || c.stage === 'SELECTED' || c.stage === 'HIRED'
   ).length;
@@ -337,15 +357,21 @@ export default function ApplicationsPipeline() {
             Shortlisted
           </span>
         );
+      case 'SCREENING':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <Eye className="w-3.5 h-3.5" />
+            Application Viewed
+          </span>
+        );
       case 'REJECTED':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
             <X className="w-3.5 h-3.5" />
-            Rejected
+            Not Shortlisted
           </span>
         );
       case 'APPLIED':
-      case 'SCREENING':
       default:
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
@@ -477,11 +503,13 @@ export default function ApplicationsPipeline() {
           </button>
 
           <button
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['recruiterApplications'] })}
+            type="button"
+            onClick={() => { void handleRefreshApplications(); }}
+            disabled={isFetching || isRefreshing}
             title="Refresh Applications"
-            className="p-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-xl transition shadow-2xs"
+            className="p-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-xl transition shadow-2xs cursor-pointer disabled:opacity-60"
           >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RotateCw className={`w-3.5 h-3.5 ${(isFetching || isRefreshing) ? 'animate-spin text-blue-600' : ''}`} />
           </button>
 
           <div className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-bold shadow-2xs">
@@ -526,7 +554,7 @@ export default function ApplicationsPipeline() {
           </div>
         </div>
         <div className="text-xs font-semibold text-blue-700 bg-white border border-blue-200 px-3 py-1.5 rounded-lg shadow-2xs whitespace-nowrap">
-          2-Action Decision: Shortlist / Reject
+          Status: Applied • Application Viewed • Shortlisted • Not Shortlisted
         </div>
       </div>
 
@@ -557,11 +585,27 @@ export default function ApplicationsPipeline() {
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
-            Applied / Under Review
+            Applied
             <span className={`px-2 py-0.5 rounded-full text-[10px] ${
               activeTab === 'APPLIED' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'
             }`}>
               {countApplied}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('VIEWED')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+              activeTab === 'VIEWED'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
+            }`}
+          >
+            👀 Application Viewed
+            <span className={`px-2 py-0.5 rounded-full text-[10px] ${
+              activeTab === 'VIEWED' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+            }`}>
+              {countViewed}
             </span>
           </button>
 
@@ -589,7 +633,7 @@ export default function ApplicationsPipeline() {
                 : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200'
             }`}
           >
-            ❌ Rejected
+            ❌ Not Shortlisted
             <span className={`px-2 py-0.5 rounded-full text-[10px] ${
               activeTab === 'REJECTED' ? 'bg-white/20 text-white' : 'bg-rose-100 text-rose-800'
             }`}>
@@ -747,8 +791,10 @@ export default function ApplicationsPipeline() {
           <h3 className="text-lg font-bold text-gray-900">
             {activeTab === 'SHORTLISTED' 
               ? 'No shortlisted candidates yet' 
+              : activeTab === 'VIEWED'
+              ? 'No viewed applications yet'
               : activeTab === 'REJECTED'
-              ? 'No rejected applications'
+              ? 'No candidates marked Not Shortlisted'
               : 'No applicants found'}
           </h3>
           <p className="text-sm text-gray-500 mt-1">
@@ -928,7 +974,7 @@ export default function ApplicationsPipeline() {
                       }`}
                     >
                       <ThumbsDown className="w-3.5 h-3.5" />
-                      {isRejected ? 'Rejected' : 'Reject'}
+                      {isRejected ? 'Not Shortlisted' : 'Not Shortlist'}
                     </button>
 
                     <button
@@ -1046,16 +1092,14 @@ export default function ApplicationsPipeline() {
 
                           {/* Status Select Dropdown */}
                           <select
-                            value={cand.stage}
+                            value={['APPLIED', 'SCREENING', 'SHORTLISTED', 'REJECTED'].includes(cand.stage) ? cand.stage : 'SHORTLISTED'}
                             onChange={(e) => updateStageMutation.mutate({ id: cand.id, status: e.target.value })}
-                            className="px-2.5 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            className="px-2.5 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                           >
                             <option value="APPLIED">Applied</option>
-                            <option value="SCREENING">Screening</option>
+                            <option value="SCREENING">Application Viewed</option>
                             <option value="SHORTLISTED">Shortlisted</option>
-                            <option value="INTERVIEW">Interview</option>
-                            <option value="HIRED">Hired</option>
-                            <option value="REJECTED">Rejected</option>
+                            <option value="REJECTED">Not Shortlisted</option>
                           </select>
 
                           {/* Chevron view modal */}
@@ -1654,7 +1698,7 @@ export default function ApplicationsPipeline() {
                 className="py-3 px-5 border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-70"
               >
                 <ThumbsDown className="w-4 h-4" />
-                Reject
+                Not Shortlisted
               </button>
 
               <button
@@ -1721,9 +1765,11 @@ export default function ApplicationsPipeline() {
         isOpen={isModalOpen}
         onClose={closeUpgradeModal}
         currentPlan={plan}
-        onActivatePlan={activatePlan}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
         isActivating={isActivating}
         triggerFeature={modalFeature}
+        pricing={pricing}
       />
     </div>
   );

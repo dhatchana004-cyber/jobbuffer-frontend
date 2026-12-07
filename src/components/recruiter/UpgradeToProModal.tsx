@@ -100,7 +100,7 @@ export default function UpgradeToProModal({
   const [cardNumber, setCardNumber] = useState('');
   const [cardExp, setCardExp] = useState('');
   const [cardCvv, setCardCvv] = useState('');
-  const [cardName, setCardName] = useState('Harish Selva');
+  const [cardName, setCardName] = useState('');
   const [saveCard, setSaveCard] = useState(true);
 
   // Net banking states
@@ -115,9 +115,10 @@ export default function UpgradeToProModal({
   const [isProcessing, setIsProcessing] = useState(false);
   const [authStage, setAuthStage] = useState<'connecting' | 'awaiting_approval' | 'verifying'>('connecting');
   const [completedPayment, setCompletedPayment] = useState<any>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Dynamic session order ID
-  const [orderId] = useState(() => `ORD-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [orderId, setOrderId] = useState(() => `ORD-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`);
 
   // Query public subscription plan config if not passed via props
   const { data: fetchedPricing } = useQuery<SubscriptionPricingConfig>({
@@ -133,15 +134,37 @@ export default function UpgradeToProModal({
     }
   });
 
-  // Ticking countdown timers
+  // Reset modal & timer state cleanly whenever modal opens
   useEffect(() => {
-    if (!isOpen) return;
+    if (isOpen) {
+      setStep('select');
+      setPaymentError(null);
+      setCompletedPayment(null);
+      setQrCounter(570);
+      setAuthCounter(300);
+      setOrderId(`ORD-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`);
+    }
+  }, [isOpen]);
+
+  // UPI QR timer runs ONLY when actively viewing the UPI QR payment screen
+  useEffect(() => {
+    if (!isOpen || step !== 'payment' || paymentMethod !== 'upi') return;
+    setQrCounter(570);
     const interval = setInterval(() => {
-      setQrCounter((prev) => (prev > 0 ? prev - 1 : 600));
-      setAuthCounter((prev) => (prev > 0 ? prev - 1 : 300));
+      setQrCounter((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
-  }, [isOpen]);
+  }, [isOpen, step, paymentMethod]);
+
+  // Bank/UPI authorization timer runs ONLY during the active authorization screen
+  useEffect(() => {
+    if (!isOpen || step !== 'authorizing') return;
+    setAuthCounter(300);
+    const interval = setInterval(() => {
+      setAuthCounter((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [isOpen, step]);
 
   if (!isOpen) return null;
 
@@ -261,6 +284,7 @@ export default function UpgradeToProModal({
 
   // Start Payment Authorization Flow
   const handleInitiatePayment = () => {
+    setPaymentError(null);
     setStep('authorizing');
     setAuthStage('connecting');
 
@@ -273,9 +297,10 @@ export default function UpgradeToProModal({
   // Finalize Authorized Payment
   const handleFinalizePayment = async () => {
     setIsProcessing(true);
+    setPaymentError(null);
     setAuthStage('verifying');
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1400));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
 
       const now = new Date();
       const invoiceNum = `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -305,8 +330,10 @@ export default function UpgradeToProModal({
 
       setCompletedPayment(paymentDetails);
       setStep('success');
-    } catch (err) {
+    } catch (err: any) {
       console.error('Payment authorization failed:', err);
+      setAuthStage('awaiting_approval');
+      setPaymentError(err?.response?.data?.message || 'Payment verification failed. Please try again.');
     } finally {
       setIsProcessing(false);
     }
@@ -725,7 +752,7 @@ export default function UpgradeToProModal({
             {/* RIGHT COLUMN: MULTI-CHANNEL PAYMENT HUB (7.5 Cols) */}
             <div className="lg:col-span-7 p-6 sm:p-7 flex flex-col justify-between space-y-5 bg-white">
               <div className="space-y-4">
-                {/* Header with Session Countdown */}
+                {/* Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div>
                     <h4 className="text-sm sm:text-base font-black text-slate-900">
@@ -735,9 +762,9 @@ export default function UpgradeToProModal({
                       All payment methods are encrypted and 100% secure
                     </p>
                   </div>
-                  <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-xs font-bold font-mono">
-                    <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
-                    <span>{formatTimer(qrCounter)}</span>
+                  <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-full text-[11px] font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>256-Bit Encrypted</span>
                   </div>
                 </div>
 
@@ -801,9 +828,15 @@ export default function UpgradeToProModal({
                   <div className="space-y-4 animate-in fade-in duration-150">
                     {/* Quick App Selectors */}
                     <div>
-                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-2">
-                        Fast Pay with UPI Apps
-                      </span>
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                          Fast Pay with UPI Apps
+                        </span>
+                        <div className="flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-full text-[11px] font-bold font-mono">
+                          <Clock className="w-3 h-3 text-amber-600" />
+                          <span>QR valid: {formatTimer(qrCounter)}</span>
+                        </div>
+                      </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <button
                           type="button"
@@ -1197,6 +1230,13 @@ export default function UpgradeToProModal({
                   <span>Time remaining to approve</span>
                   <span className="font-mono">{formatTimer(authCounter)}</span>
                 </div>
+              </div>
+            )}
+
+            {/* Error Alert */}
+            {paymentError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold">
+                {paymentError}
               </div>
             )}
 

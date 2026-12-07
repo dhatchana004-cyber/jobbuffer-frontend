@@ -36,11 +36,13 @@ export default function RecruiterDashboard() {
   const {
     plan,
     isPro,
+    pricing,
     isModalOpen,
     modalFeature,
     openUpgradeModal,
     closeUpgradeModal,
     activatePlan,
+    activatePlanAsync,
     isActivating
   } = useRecruiterPlan();
 
@@ -184,70 +186,78 @@ export default function RecruiterDashboard() {
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 rounded-2xl p-6 md:p-8 text-white shadow-md relative overflow-hidden">
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold backdrop-blur-sm flex items-center gap-1.5 shadow-xs ${
-                isPro 
-                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black' 
-                  : 'bg-white/20 text-white'
-              }`}>
-                {isPro ? <Crown className="w-3.5 h-3.5 fill-slate-950" /> : <Sparkles className="w-3.5 h-3.5 text-amber-300" />}
-                {isPro ? 'PRO VERSION ACTIVE (ATS & 50 Jobs)' : 'FREE PLAN (10 Jobs / 50 Profiles)'}
-              </span>
-              <span className="text-xs text-blue-200 flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5" />
-                {companyName}
-              </span>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-              Welcome back, {recruiterName} 👋
-            </h1>
-            <p className="text-blue-100 text-sm max-w-2xl leading-relaxed">
-              Track candidate engagement across your posted jobs, quickly review inbound resumes, and move top talent through your shortlist.
+      {/* Top Greeting Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            Welcome back, {recruiterName} 👋
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Track candidate engagement across your posted jobs, review inbound resumes, and move top talent through your shortlist.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          <span className={`px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border ${
+            isPro
+              ? 'bg-[#FEF3C7] text-amber-900 border-amber-300/70'
+              : 'bg-[#EDE9FE] text-indigo-700 border-indigo-200/70'
+          }`}>
+            {isPro ? <Crown className="w-3.5 h-3.5 text-amber-600" /> : <Sparkles className="w-3.5 h-3.5 text-indigo-600" />}
+            {isPro ? 'PRO ACTIVE (50 Jobs)' : 'FREE PLAN (10 Jobs)'}
+          </span>
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/90 text-slate-700 border border-[#EAE3D7] flex items-center gap-1.5">
+            <Building2 className="w-3.5 h-3.5 text-slate-500" />
+            {companyName}
+          </span>
+        </div>
+      </div>
+
+      {/* Peach-to-Lavender Hero Banner */}
+      <div className="bg-gradient-to-r from-[#FCE7D4] via-[#F3E2F7] to-[#D8CBF9] rounded-2xl p-6 border border-purple-200/70 text-slate-900 shadow-xs relative overflow-hidden">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <h2 className="text-lg md:text-xl font-extrabold tracking-tight text-slate-900">
+              {isPro ? 'JoBuffer PRO Workspace ⚡' : 'Hire Faster with JoBuffer PRO ⚡'}
+            </h2>
+            <p className="text-slate-600 text-xs md:text-sm max-w-2xl leading-relaxed">
+              Post new tech openings, search verified candidates, and shortlist top applicants in one click.
             </p>
           </div>
 
           {/* Quick Actions */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               onClick={() => navigate('/recruiter/jobs/create')}
-              className="flex items-center gap-2 px-4 py-2.5 bg-white text-blue-700 rounded-xl font-bold text-xs shadow-md hover:bg-blue-50 transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-[#FACC15] hover:bg-[#EAB308] text-slate-950 rounded-xl font-bold text-xs shadow-xs transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Post New Job
             </button>
             <button
               onClick={() => navigate('/recruiter/candidates')}
-              className="flex items-center gap-2 px-4 py-2.5 bg-blue-600/80 hover:bg-blue-600 text-white border border-white/20 rounded-xl font-semibold text-xs transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-white/85 hover:bg-white text-slate-800 border border-[#E5DDD0] rounded-xl font-semibold text-xs transition-colors cursor-pointer"
             >
-              <Users className="w-4 h-4" />
+              <Users className="w-4 h-4 text-indigo-600" />
               Search Candidates
             </button>
             <button
               onClick={() => navigate('/recruiter/applications')}
-              className="flex items-center gap-2 px-4 py-2.5 bg-blue-600/80 hover:bg-blue-600 text-white border border-white/20 rounded-xl font-semibold text-xs transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-white/85 hover:bg-white text-slate-800 border border-[#E5DDD0] rounded-xl font-semibold text-xs transition-colors cursor-pointer"
             >
-              <FileCheck className="w-4 h-4" />
+              <FileCheck className="w-4 h-4 text-indigo-600" />
               All Applications ({kpis.pendingReview || 0} New)
             </button>
             {!isPro && (
               <button
                 onClick={() => openUpgradeModal('general')}
-                className="flex items-center gap-1.5 px-4 py-2.5 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 rounded-xl font-black text-xs shadow-md transition-all cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-2.5 bg-[#1E1E2E] hover:bg-slate-800 text-white rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer"
               >
-                <Crown className="w-4 h-4 fill-slate-950" />
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
                 Activate PRO
               </button>
             )}
           </div>
         </div>
-
-        {/* Ambient background circles */}
-        <div className="absolute right-0 top-0 translate-x-12 -translate-y-8 w-72 h-72 bg-white/5 rounded-full pointer-events-none blur-2xl"></div>
-        <div className="absolute left-1/2 bottom-0 translate-y-12 w-96 h-96 bg-indigo-500/20 rounded-full pointer-events-none blur-3xl"></div>
       </div>
 
       {/* Action Notification */}
@@ -332,15 +342,15 @@ export default function RecruiterDashboard() {
       {/* Two Column Section: Recent Inbound Applications & Active Jobs */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent Applications Feed */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm space-y-4">
+        <div className="bg-white/95 rounded-2xl border border-[#EAE3D7] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.025)] space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-gray-900">Recent Applications</h2>
-              <p className="text-xs text-gray-500 mt-0.5">Candidate submissions needing recruiter review</p>
+              <h2 className="text-base font-bold text-slate-900">Recent Applications</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Candidate submissions needing recruiter review</p>
             </div>
             <button
               onClick={() => navigate('/recruiter/applications')}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
             >
               <span>View All</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -372,10 +382,10 @@ export default function RecruiterDashboard() {
                 return (
                   <div
                     key={app.id}
-                    className="p-3.5 rounded-xl border border-gray-100 hover:border-blue-200 hover:bg-blue-50/20 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50/30"
+                    className="p-3.5 rounded-xl border border-[#EDE7DC] hover:border-indigo-200 hover:bg-[#FAF7F2] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#FAF8F5]/70"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 shadow-sm">
+                      <div className="w-10 h-10 rounded-xl bg-[#EFEAFE] text-indigo-700 border border-indigo-200/60 flex items-center justify-center text-xs font-bold flex-shrink-0">
                         {getInitials(candName)}
                       </div>
                       <div className="min-w-0">
@@ -464,15 +474,15 @@ export default function RecruiterDashboard() {
         </div>
 
         {/* Active Job Requisitions */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm space-y-4">
+        <div className="bg-white/95 rounded-2xl border border-[#EAE3D7] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.025)] space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-gray-900">Active Job Postings</h2>
-              <p className="text-xs text-gray-500 mt-0.5">Requisitions currently live and collecting candidates</p>
+              <h2 className="text-base font-bold text-slate-900">Active Job Postings</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Requisitions currently live and collecting candidates</p>
             </div>
             <button
               onClick={() => navigate('/recruiter/jobs')}
-              className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
             >
               <span>Manage Jobs</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -497,16 +507,16 @@ export default function RecruiterDashboard() {
                 return (
                   <div
                     key={job.id}
-                    className="p-3.5 rounded-xl border border-gray-100 hover:border-blue-200 transition-all flex items-center justify-between gap-3 bg-gray-50/30"
+                    className="p-3.5 rounded-xl border border-[#EDE7DC] hover:border-indigo-200 transition-all flex items-center justify-between gap-3 bg-[#FAF8F5]/70"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-xs font-bold text-gray-900 truncate">{job.title}</h4>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                        <h4 className="text-xs font-bold text-slate-900 truncate">{job.title}</h4>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DCFCE7] text-emerald-800">
                           Active
                         </span>
                       </div>
-                      <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
                         {job.location} • {job.type} • {job.workMode || 'On-site'}
                       </p>
                     </div>
@@ -514,7 +524,7 @@ export default function RecruiterDashboard() {
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
                         onClick={() => navigate('/recruiter/applications')}
-                        className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                        className="px-2.5 py-1.5 bg-[#EDE9FE] hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
                       >
                         <Users className="w-3.5 h-3.5" />
                         <span>{appCount} {appCount === 1 ? 'Applicant' : 'Applicants'}</span>
@@ -532,9 +542,11 @@ export default function RecruiterDashboard() {
         isOpen={isModalOpen}
         onClose={closeUpgradeModal}
         featureLocked={modalFeature}
-        onActivatePro={() => activatePlan('PRO')}
+        onActivatePro={(paymentDetails) => activatePlanAsync({ plan: 'PRO', paymentDetails })}
+        onActivatePlan={(targetPlan) => activatePlan({ plan: targetPlan })}
         isActivating={isActivating}
         currentPlan={plan}
+        pricing={pricing}
       />
     </div>
   );

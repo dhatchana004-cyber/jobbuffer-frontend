@@ -21,6 +21,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/Card';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
+import { authService } from '../../services/auth';
 
 type CompanyFormValues = {
   name: string;
@@ -70,8 +71,10 @@ export default function CompanyProfile() {
   const [activeTab, setActiveTab] = useState<'details' | 'culture' | 'preview'>('details');
   const [selectedPerks, setSelectedPerks] = useState<string[]>(['remote', 'health', 'growth']);
 
+  const currentUserId = String(authService.getCurrentUser()?.id || authService.getCurrentUser()?.email || 'anon');
+
   const { data: company, isLoading } = useQuery({
-    queryKey: ['companyProfile'],
+    queryKey: ['companyProfile', currentUserId],
     queryFn: async () => {
       try {
         const response = await api.get('/recruiter/company');
@@ -112,6 +115,7 @@ export default function CompanyProfile() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['companyProfile'] });
+      queryClient.invalidateQueries({ queryKey: ['recruiterCompanyProfile'] });
       setSuccessMsg('Company profile updated and synced with job postings successfully!');
       setTimeout(() => setSuccessMsg(''), 3500);
     }
